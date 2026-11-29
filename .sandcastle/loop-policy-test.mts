@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   EventDeduper,
+  failedRetryDue,
+  earlierBranchFor,
   resumeAction,
   ciStateOf,
   judgeNextStep,
@@ -282,6 +284,37 @@ check(
     dd.shouldSend("ci_failed", "14:def") &&
     dd.shouldSend("loop_idle", "w=2") &&
     !dd.shouldSend("loop_idle", "w=2"),
+);
+
+const rd = new EventDeduper();
+const tIdle = Date.UTC(2026, 10, 28, 16, 55);
+const H2 = 2 * 3600_000;
+check(
+  "events: the same blocked state is sent again after 2 h, not before",
+  rd.shouldSend("loop_idle", "failed=8", tIdle, H2) &&
+    !rd.shouldSend("loop_idle", "failed=8", tIdle + 10 * 60_000, H2) &&
+    !rd.shouldSend("loop_idle", "failed=8", tIdle + H2 - 1, H2) &&
+    rd.shouldSend("loop_idle", "failed=8", tIdle + H2, H2) &&
+    !rd.shouldSend("loop_idle", "failed=8", tIdle + H2 + 60_000, H2) &&
+    rd.shouldSend("loop_idle", "failed=", tIdle + H2 + 120_000, H2),
+);
+check(
+  "failed: one more try after 2 h, then no more",
+  !failedRetryDue(tIdle, 0, tIdle + H2 - 1, H2, 1) &&
+    failedRetryDue(tIdle, 0, tIdle + H2, H2, 1) &&
+    !failedRetryDue(tIdle, 1, tIdle + 10 * H2, H2, 1) &&
+    !failedRetryDue(tIdle, 0, tIdle + 10 * H2, H2, 0),
+);
+check(
+  "branch: the newest earlier branch of the same issue only",
+  earlierBranchFor(8, [
+    "refs/heads/sandcastle/issue-8-1795879718876",
+    "refs/heads/sandcastle/issue-8-1795000000000",
+    "refs/heads/sandcastle/issue-80-1799999999999",
+    "refs/heads/sandcastle/issue-27-1795854949918",
+    "",
+  ]) === "sandcastle/issue-8-1795879718876" &&
+    earlierBranchFor(9, ["refs/heads/sandcastle/issue-8-1"]) === undefined,
 );
 
 // Robustness: network errors and container names from podman errors.

@@ -35,6 +35,7 @@ The host writes the full issue (body and comments) to `.sandcastle/context/issue
 - Tests do not use the network. Use fakes and invented data. No secrets and no personal data anywhere.
 - WebGL in headless Chromium: start Playwright Chromium with `--use-angle=swiftshader` and `--enable-unsafe-swiftshader`.
 - The host pushes, opens the PR and squash-merges it only when all required CI jobs succeed. Do not edit `docs/PRD.md`, `.sandcastle/` or `.claude/`. Edit `.github/` only when the issue tells you to. You cannot call `gh api`. If CI or repo settings must change, describe the change with `gh issue comment {{ISSUE}}`.
+- Run long commands (checks, e2e, precommit) in the foreground with `timeout`. Do not end your turn while a background job runs: the session stops when you stop, and nothing wakes you again. Commit before a long full check run, and amend the commit after fixes.
 - If you cannot continue, write the reason with `gh issue comment {{ISSUE}}`.
 
 When you are done, output:
