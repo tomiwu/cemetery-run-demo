@@ -103,7 +103,7 @@ describe("buildMap", () => {
   });
 
   it("has 5 candle slots in front of the chapel door", () => {
-    expect(map.candleSlots).toHaveLength(CONFIG.candles);
+    expect(map.candleSlots).toHaveLength(CONFIG.map.candleSlots.count);
     const doorZ = map.chapel.z + map.chapel.depth / 2;
     for (const slot of map.candleSlots) {
       expect(slot.z).toBeGreaterThan(doorZ);

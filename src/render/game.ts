@@ -16,6 +16,8 @@ import {
 import { CONFIG } from "../config";
 import type { HearseState } from "../logic/hearse";
 import type { CemeteryMap } from "../logic/map";
+import type { DeliveryState } from "../logic/delivery";
+import { createDeliveryLayer } from "./delivery";
 import { buildHearse } from "./hearse";
 import { skyDome } from "./intro";
 import { createRandom } from "../logic/random";
@@ -64,12 +66,15 @@ export interface GameScene {
     hearse: HearseState,
     zombies: readonly Zombie[],
     frameSeconds: number,
+    delivery: DeliveryState,
   ) => void;
+  /** A coffin was delivered to this grave: the coffin lowers and earth fills the pit. */
+  delivered: (graveId: number) => void;
   /** A zombie was hit: start the pop effect. */
   pop: (zombie: Zombie) => void;
   /** A grave broke: the stone goes, stone pieces and dust fly, rubble stays, the candle goes out. */
   breakGrave: (id: number, x: number, z: number) => void;
-  /** A new round: all graves stand again and all candles burn. */
+  /** A new round: all graves stand again and all candles burn. The delivery effects stop. */
   resetGraves: () => void;
   /** The hearse bumped a wall or a tree: a small dust puff. */
   puff: (x: number, z: number) => void;
@@ -137,7 +142,7 @@ export function createGameScene(
   // Trees and lamp posts that are between the camera and the hearse fade out.
   const fader = createFader([...trees.fadeables, ...buildings.fadeables]);
 
-  // Candle lanterns on the graves and at the chapel door (the candle slots of the map).
+  // Candle lanterns on the graves and along the main road (decoration only, PRD D21).
   const mainRoad = map.roads[0];
   const edge =
     mainRoad === undefined
@@ -146,16 +151,7 @@ export function createGameScene(
   if (edge !== undefined) {
     scene.add(edge.group);
   }
-  const lanterns: Lantern[] = [
-    ...graves.lanterns,
-    ...(edge?.lanterns ?? []),
-    ...map.candleSlots.map((slot, index) => ({
-      x: slot.x,
-      z: slot.z,
-      red: index % 2 === 0,
-      size: 1.5,
-    })),
-  ];
+  const lanterns: Lantern[] = [...graves.lanterns, ...(edge?.lanterns ?? [])];
   const lanternLayer = lanternMeshes(lanterns, true);
   scene.add(lanternLayer.group);
 
@@ -197,6 +193,8 @@ export function createGameScene(
   wisps.name = "fog-wisps";
   scene.add(wisps);
 
+  const deliveryLayer = createDeliveryLayer(map);
+  scene.add(deliveryLayer.group);
   const zombieLayer = createZombieLayer();
   scene.add(zombieLayer.group);
   const popLayer = createPopLayer(CONFIG.spawn.seed + 101);
@@ -307,8 +305,10 @@ export function createGameScene(
     state: HearseState,
     zombies: readonly Zombie[],
     frameSeconds: number,
+    delivery: DeliveryState,
   ): void {
     placeHearse(state, frameSeconds);
+    deliveryLayer.update(delivery, frameSeconds);
     popLayer.update(frameSeconds);
     breakLayer.update(frameSeconds);
     zombieLayer.update(zombies, frameSeconds, popLayer.squashed());
@@ -366,11 +366,13 @@ export function createGameScene(
     camera,
     loaded,
     update,
+    delivered: deliveryLayer.delivered,
     pop: popLayer.hit,
     breakGrave,
     resetGraves: () => {
       graves.reset();
       lanternLayer.relight();
+      deliveryLayer.reset();
     },
     puff: breakLayer.puffAt,
     shake,

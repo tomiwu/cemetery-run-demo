@@ -48,8 +48,25 @@ interface Window {
       speed: number;
       state: "walking" | "popped" | "arrived";
     }[];
-    /** Zombies popped so far (the score). */
+    /** The score: 5 for each delivery and 1 for each zombie popped. */
     score: () => number;
+    /** The coffin delivery: coffin state, target grave (id and place), pickup zone centre, deliveries. */
+    delivery: () => {
+      coffin: "atChapel" | "inHearse";
+      targetGraveId: number | null;
+      target: { x: number; z: number } | null;
+      pickup: { x: number; z: number };
+      deliveries: number;
+    };
+    /**
+     * Where a ground place is on the screen: pixels from the middle (x right, y down). A place
+     * behind the camera is mirrored through the middle, like the HUD edge arrow does.
+     */
+    screenPoint: (x: number, z: number) => { x: number; y: number };
+    /** Stop (true) or continue (false) the real-time logic. `advance` still runs. Frames still draw. */
+    holdLogic: (hold: boolean) => void;
+    /** Seconds left in the round. */
+    timeLeft: () => number;
     /** Put a walking zombie 4 m in front of the hearse. */
     placeZombieAhead: () => void;
     /** True when the cemetery models are in the game scene. */

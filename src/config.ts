@@ -1,7 +1,34 @@
 /** All tunable gameplay numbers live here. */
 export const CONFIG = {
-  roundSeconds: 60,
-  candles: 5,
+  /** The round (PRD D4, D21): it ends when the time is up. There is no other end. */
+  round: { seconds: 60 },
+  /**
+   * The coffin delivery loop (PRD D21, section 3). The pickup zone is a circle in front of the
+   * chapel door. A grave zone is a circle around the target grave.
+   */
+  delivery: {
+    /** Radius in metres of the pickup zone, and of the grave zone. */
+    pickupRadius: 3,
+    graveRadius: 2.5,
+    /** The hearse must stay in the zone this long (s) under `maxSpeed` to load or deliver. */
+    pickupSeconds: 0.5,
+    deliverSeconds: 0.8,
+    /** The hearse must be slower than this (m/s) in a zone. */
+    maxSpeed: 3,
+    /** A target grave is at least this far (m) from the chapel door. */
+    minChapelDistance: 20,
+    /** Score for each delivery. */
+    points: 5,
+    /** The centre of the pickup zone is this far (m) in front of the chapel door. */
+    pickupFromDoor: 4.6,
+    /** The delivery effect (src/render/delivery.ts): the coffin lowers, then earth fills the pit. */
+    lowerSeconds: 0.6,
+    fillSeconds: 0.5,
+    /** The arrow above the target grave: height, bob height (m) and bob speed (rad/s). */
+    arrow: { height: 3, bob: 0.25, bobSpeed: 2.2 },
+  },
+  /** Score values. */
+  score: { pop: 1 },
   /** Length of the intro in seconds. */
   introSeconds: 6,
   /** Longest frame step in seconds that the intro clock counts. A slow frame cannot skip the intro. */
@@ -158,8 +185,6 @@ export const CONFIG = {
     zombieRadius: 0.5,
     /** The hearse keeps this share of its speed for each zombie that it hits. */
     speedFactor: 0.95,
-    /** Points for each zombie that pops. */
-    score: 1,
     /** Camera shake on a hit: height in metres and time in seconds. */
     shake: { amplitude: 0.04, seconds: 0.08 },
   },

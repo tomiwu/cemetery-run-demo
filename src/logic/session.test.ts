@@ -12,7 +12,6 @@ const ALL_EVENTS: SessionEvent[] = [
   "skip",
   "tap",
   "timeUp",
-  "candlesOut",
   "restart",
 ];
 
@@ -41,10 +40,6 @@ describe("session state machine", () => {
     expect(next("playing", "timeUp")).toBe("ended");
   });
 
-  it("ends the round when all candles are out", () => {
-    expect(next("playing", "candlesOut")).toBe("ended");
-  });
-
   it("restarts from the end screen to playing", () => {
     expect(next("ended", "restart")).toBe("playing");
   });
@@ -55,7 +50,6 @@ describe("session state machine", () => {
       "intro:skip",
       "ready:tap",
       "playing:timeUp",
-      "playing:candlesOut",
       "ended:restart",
     ]);
     for (const state of ALL_STATES) {

@@ -10,10 +10,22 @@ import {
   standingBodies,
   type Grave,
 } from "./graves";
+import {
+  createDelivery,
+  stepDelivery,
+  type DeliveryEvent,
+  type DeliveryState,
+} from "./delivery";
 import { initialHearse, stepHearse, type HearseState } from "./hearse";
 import type { Vec2 } from "./input";
 import type { CemeteryMap } from "./map";
 import { resolveHits, type ZombieHitEvent } from "./hits";
+import {
+  createRound,
+  stepRound,
+  type RoundEndedEvent,
+  type RoundState,
+} from "./round";
 import {
   blocked,
   spawnZombie,
@@ -23,7 +35,12 @@ import {
 } from "./zombies";
 
 export type WorldEvent =
-  ZombieArrivedEvent | ZombieHitEvent | BumpEvent | GraveBrokenEvent;
+  | ZombieArrivedEvent
+  | ZombieHitEvent
+  | BumpEvent
+  | GraveBrokenEvent
+  | DeliveryEvent
+  | RoundEndedEvent;
 
 /** The hearse settings of the logic step: the motion numbers and the knock-back decay. */
 const HEARSE = { ...CONFIG.hearse, knockDecay: CONFIG.collision.knockDecay };
@@ -34,21 +51,26 @@ export interface World {
   hearse: HearseState;
   /** The graves: standing or broken. They are not in `map.obstacles`. */
   graves: readonly Grave[];
-  /** The id of the dug target grave of a delivery. It never breaks. Null when there is none. */
-  targetGrave: number | null;
+  /** The coffin delivery loop. Its target grave never breaks. */
+  delivery: DeliveryState;
+  /** The round clock. After its end, `stepWorld` changes nothing. */
+  round: RoundState;
   zombies: Zombie[];
   /** Seconds of play. */
   time: number;
   /** Seconds until the next spawn. */
   spawnTimer: number;
   nextId: number;
-  /** Zombies popped so far: 1 point for each (PRD section 3). */
+  /** Zombies popped so far. */
+  popped: number;
+  /** The score: 5 for each delivery and 1 for each zombie popped (PRD section 3). */
   score: number;
   /** The events of the last step only. */
   events: WorldEvent[];
 }
 
-export function createWorld(map: CemeteryMap): World {
+export function createWorld(map: CemeteryMap, rng: () => number): World {
+  const graves = createGraves(map);
   return {
     map,
     hearse: initialHearse(
@@ -56,30 +78,38 @@ export function createWorld(map: CemeteryMap): World {
       map.hearseStart.z,
       map.hearseStart.heading,
     ),
-    graves: createGraves(map),
-    targetGrave: null,
+    graves,
+    delivery: createDelivery(map, graves, rng),
+    round: createRound(),
     zombies: [],
     time: 0,
     spawnTimer: CONFIG.spawn.baseInterval,
     nextId: 1,
+    popped: 0,
     score: 0,
     events: [],
   };
 }
 
-/** One logic step: hearse, collision, zombies, hits, spawn. It returns the next world. */
+/**
+ * One logic step: hearse, collision, zombies, hits, delivery, spawn, clock. It returns the next
+ * world. After the end of the round it returns the same world with no events.
+ */
 export function stepWorld(
   world: World,
   input: Vec2,
   dt: number,
   rng: () => number,
 ): World {
+  if (world.round.phase === "ended") {
+    return world.events.length === 0 ? world : { ...world, events: [] };
+  }
   const resolved = resolveHearse(
     stepHearse(world.hearse, input, dt, HEARSE),
     dt,
     world.map.obstacles,
     world.map.bounds,
-    standingBodies(world.graves, world.targetGrave),
+    standingBodies(world.graves, world.delivery.targetGraveId),
   );
   const driven = resolved.hearse;
   const graves = breakGraves(
@@ -107,16 +137,41 @@ export function stepWorld(
       spawnTimer = 0;
     }
   }
+  const delivered = stepDelivery(
+    world.delivery,
+    hearse,
+    world.map,
+    graves,
+    dt,
+    rng,
+  );
+  const deliveredNow = delivered.state.deliveries - world.delivery.deliveries;
+  const popped = world.popped + hits.events.length;
+  const score =
+    world.score + hits.scoreAdded + deliveredNow * CONFIG.delivery.points;
+  const clock = stepRound(world.round, dt, {
+    deliveries: delivered.state.deliveries,
+    popped,
+    score,
+  });
   return {
     map: world.map,
     hearse,
     graves,
-    targetGrave: world.targetGrave,
+    delivery: delivered.state,
+    round: clock.round,
     zombies,
     time: world.time + dt,
     spawnTimer,
     nextId,
-    score: world.score + hits.scoreAdded,
-    events: [...resolved.events, ...moved.events, ...hits.events],
+    popped,
+    score,
+    events: [
+      ...resolved.events,
+      ...moved.events,
+      ...hits.events,
+      ...delivered.events,
+      ...clock.events,
+    ],
   };
 }

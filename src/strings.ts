@@ -5,4 +5,16 @@ export const STRINGS = {
   tapToStart: "Tap to start",
   controlHint: "Drag anywhere to drive",
   score: "Score",
+  /** Screen reader texts of the HUD. */
+  timeLeft: "Time left",
+  coffinAtChapel: "Coffin at the chapel",
+  coffinInHearse: "Coffin in the hearse",
+  goalChapel: "Go to the chapel",
+  goalGrave: "Go to the dug grave",
+  /** End screen. */
+  endTitle: "Night is over",
+  deliveries: "Deliveries",
+  zombiesPopped: "Zombies popped",
+  total: "Total",
+  playAgain: "Play again",
 } as const;
