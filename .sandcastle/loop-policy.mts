@@ -121,7 +121,11 @@ export function limitWait(
   maxHours = 6,
   marginMinutes = 2,
 ): LimitWait {
-  const reset = parseResetAt(text, nowMs);
+  let reset = parseResetAt(text, nowMs);
+  // A weekly limit names only the hour of a later day ("resets 5am (UTC)" at 06:56 UTC).
+  // A past hour then means a later day, not stale text (2026-11-29).
+  if (reset !== undefined && reset < nowMs - 60_000 && /weekly limit/i.test(text))
+    reset += 24 * 3600_000;
   if (reset === undefined)
     return {
       untilMs: nowMs + pauseMinutes * 60_000,
