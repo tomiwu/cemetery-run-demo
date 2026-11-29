@@ -155,6 +155,16 @@ check(
     freshLogText(undefined, "", { size: 0 }) === "",
 );
 
+// 2026-11-29 06:56 UTC: a fresh weekly limit names a past hour of a later day.
+const wk = Date.UTC(2026, 10, 29, 6, 56);
+const weekly = "You've hit your weekly limit · resets 5am (UTC)";
+check(
+  "wait: a weekly limit with a past hour waits (capped), not a 30 min pause",
+  limitWait(weekly, wk, 30, 6).untilMs === wk + 6 * 3_600_000 &&
+    /2026-11-30T05:00/.test(limitWait(weekly, wk, 30, 6).reason),
+  limitWait(weekly, wk, 30, 6).reason,
+);
+
 const chain = [
   "Claude Code (claude-opus-5-5)",
   "Claude Code (claude-sonnet-5-5)",
