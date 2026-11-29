@@ -48,6 +48,8 @@ import {
   type CiJob,
   CLAUDE_LIMIT,
   resumeAction,
+  failedRetryDue,
+  earlierBranchFor,
   ciStateOf,
   judgeNextStep,
   needsVisualJudge,
@@ -684,6 +686,10 @@ async function waitCi(url: string, expected?: string): Promise<boolean> {
 const WEBHOOK_URL = process.env.LOOP_WEBHOOK_URL ?? "";
 const WEBHOOK_KEY = process.env.LOOP_WEBHOOK_KEY ?? "";
 const IDLE_POLL_MINUTES = Number(process.env.IDLE_POLL_MINUTES ?? "10");
+// A blocked loop sends loop_idle again after this time, and a failed issue gets one more try.
+const BLOCKED_REPEAT_HOURS = Number(process.env.BLOCKED_REPEAT_HOURS ?? "2");
+const FAILED_RETRY_HOURS = Number(process.env.FAILED_RETRY_HOURS ?? "2");
+const FAILED_RETRIES = Number(process.env.FAILED_RETRIES ?? "1");
 type LoopEvent = "pr_opened" | "ci_failed" | "loop_idle" | "loop_crashed" | "done";
 
 // One event per state change: a repeat of the same event with the same state key is not sent.
@@ -695,8 +701,9 @@ async function postEvent(
   event: LoopEvent,
   extra: { issue?: number; pr?: string; reason?: string } = {},
   stateKey?: string,
+  repeatMs?: number,
 ): Promise<void> {
-  if (stateKey !== undefined && !deduper.shouldSend(event, stateKey)) {
+  if (stateKey !== undefined && !deduper.shouldSend(event, stateKey, Date.now(), repeatMs)) {
     console.log(`Event ${event} not sent again: same state (${stateKey}).`);
     return;
   }
@@ -820,7 +827,9 @@ function mergeOrWait(url: string, issueNumber: number, comment: boolean): boolea
 // waiting: PR is green and waits for Tomasz. failed: the loop cannot finish it.
 // Both sets are skipped, but their issues stay open and still block dependents.
 const waiting = new Set<number>();
-const failed = new Set<number>();
+// failed: issue -> time of the give-up. failedTries: extra tries used in this loop run.
+const failed = new Map<number, number>();
+const failedTries = new Map<number, number>();
 
 async function waitCiWithFixes(
   url: string,
@@ -858,15 +867,39 @@ async function waitCiWithFixes(
   return false;
 }
 
+// The implementer can stop before its commit (2026-11-28, #8: it ended its turn while it
+// waited for a background check). Commit its uncommitted work on the host, so the reviewer
+// and the checks continue with it. Returns 1 when a commit was made.
+function savedWork(worktree: string, issueNumber: number): number {
+  const dirty = spawnSync("git", ["-C", worktree, "status", "--porcelain"], { encoding: "utf8" }).stdout.trim();
+  if (!dirty) return 0;
+  spawnSync("git", ["-C", worktree, "add", "-A"]);
+  const r = spawnSync("git", [
+    "-C",
+    worktree,
+    "commit",
+    "-q",
+    "-m",
+    `RALPH: #${issueNumber} work saved by the loop\n\nThe implementer stopped before its commit. The reviewer and the checks continue with this work.`,
+  ]);
+  console.log(r.status === 0 ? `Saved the uncommitted work of the implementer for #${issueNumber}.` : `Could not save the uncommitted work for #${issueNumber}.`);
+  return r.status === 0 ? 1 : 0;
+}
+
+function aheadOfBase(branch: string): number {
+  const r = spawnSync("git", ["rev-list", "--count", `origin/${BASE_BRANCH}..${branch}`], { encoding: "utf8" });
+  return Number(r.stdout.trim()) || 0;
+}
+
 async function giveUp(issueNumber: number, text: string, pr?: string) {
-  failed.add(issueNumber);
+  failed.set(issueNumber, Date.now());
   spawnSync("gh", ["issue", "comment", String(issueNumber), "--body", text], {
     stdio: "inherit",
   });
   await postEvent(
     "ci_failed",
     { issue: issueNumber, ...(pr ? { pr } : {}) },
-    `${issueNumber}:${pr ? headSha(pr) : "local"}`,
+    `${issueNumber}:${pr ? headSha(pr) : "local"}:${failedTries.get(issueNumber) ?? 0}`,
   );
 }
 
@@ -880,7 +913,16 @@ async function mainLoop(): Promise<void> {
   while (iteration < MAX_ITERATIONS) {
     sh("git", ["fetch", "origin", BASE_BRANCH]);
     sh("git", ["checkout", "--detach", `origin/${BASE_BRANCH}`]);
-    const skip = new Set<number>([...waiting, ...failed]);
+    for (const [n, at] of failed) {
+      const tries = failedTries.get(n) ?? 0;
+      if (failedRetryDue(at, tries, Date.now(), FAILED_RETRY_HOURS * 3600_000, FAILED_RETRIES)) {
+        console.log(`Issue #${n} failed ${FAILED_RETRY_HOURS} h ago or more: one more try (${tries + 1}/${FAILED_RETRIES}).`);
+        failedTries.set(n, tries + 1);
+        failed.delete(n);
+      }
+    }
+    const blocked = [...failed.keys()];
+    const skip = new Set<number>([...waiting, ...blocked]);
     // nextIssue() treats numbers in its argument as closed. Pass an empty set, filter here,
     // so that waiting and failed issues still block their dependents.
     const issue = nextIssueSkipping(skip);
@@ -893,14 +935,14 @@ async function mainLoop(): Promise<void> {
         await postEvent("done");
         return;
       }
-      const idleKey = `open=${openSandcastleCount()};waiting=${[...waiting].sort().join(",")};failed=${[...failed].sort().join(",")}`;
+      const idleKey = `open=${openSandcastleCount()};waiting=${[...waiting].sort().join(",")};failed=${blocked.sort().join(",")}`;
       console.log(`No ready issue (${idleKey}).`);
-      await postEvent("loop_idle", {}, idleKey);
+      await postEvent("loop_idle", { reason: `no ready issue (${idleKey})` }, idleKey, BLOCKED_REPEAT_HOURS * 3600_000);
       // Tomasz can merge a PR or close an issue at any time. Forget the sets and look again.
       waiting.clear();
       idleStatus(`no ready issue; poll every ${IDLE_POLL_MINUTES} min`);
       await sleepUntil(Date.now() + IDLE_POLL_MINUTES * 60_000);
-      // failed issues stay failed until a restart of the loop.
+      // A failed issue gets FAILED_RETRIES more tries after FAILED_RETRY_HOURS (see above).
       continue;
     }
     currentIssue = issue.number;
@@ -910,8 +952,22 @@ async function mainLoop(): Promise<void> {
     ).find((p: { headRefName: string }) =>
       p.headRefName.startsWith(`sandcastle/issue-${issue.number}-`),
     );
+    // No PR: continue on the branch of an earlier try (it has the work of a stopped run).
+    const earlier = existing
+      ? undefined
+      : earlierBranchFor(
+          issue.number,
+          sh("git", ["ls-remote", "--heads", "origin", `sandcastle/issue-${issue.number}-*`])
+            .split("\n")
+            .map((l) => l.split("\t")[1] ?? ""),
+        );
+    if (earlier) {
+      console.log(`Issue #${issue.number}: continue on the earlier branch ${earlier}.`);
+      spawnSync("git", ["fetch", "origin", earlier]);
+      spawnSync("git", ["branch", "-f", earlier, `origin/${earlier}`]);
+    }
     const branch: string =
-      existing?.headRefName ?? `sandcastle/issue-${issue.number}-${Date.now()}`;
+      existing?.headRefName ?? earlier ?? `sandcastle/issue-${issue.number}-${Date.now()}`;
     const args = { PROJECT, ISSUE: String(issue.number), BRANCH: branch };
 
     if (existing) {
@@ -997,6 +1053,8 @@ async function mainLoop(): Promise<void> {
         promptArgs: args,
       });
       commits = implement.commits.length;
+      if (!commits) commits = savedWork(sandbox.worktreePath, issue.number);
+      if (!commits && earlier) commits = aheadOfBase(branch);
       if (commits) {
         await runPhase(sandbox, {
           name: "reviewer",

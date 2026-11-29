@@ -305,13 +305,47 @@ export function jobGate(
 
 // One webhook event per state change. send() returns true only when the state
 // key of the event differs from the last key sent for that event name.
+// A repeat of the same state is sent again after `repeatMs` (default: never), so a loop
+// that stays blocked reports it again (2026-11-29: blocked 14 h with one loop_idle).
 export class EventDeduper {
-  private last = new Map<string, string>();
-  shouldSend(event: string, stateKey: string): boolean {
-    if (this.last.get(event) === stateKey) return false;
-    this.last.set(event, stateKey);
+  private last = new Map<string, { key: string; at: number }>();
+  shouldSend(
+    event: string,
+    stateKey: string,
+    nowMs = Date.now(),
+    repeatMs = Number.POSITIVE_INFINITY,
+  ): boolean {
+    const prev = this.last.get(event);
+    if (prev && prev.key === stateKey && nowMs - prev.at < repeatMs) return false;
+    this.last.set(event, { key: stateKey, at: nowMs });
     return true;
   }
+}
+
+// A failed issue gets another try after `retryMs`, at most `maxTries` more times
+// per loop run. Before (2026-11-28) a failed issue blocked all its dependents
+// until a manual restart.
+export function failedRetryDue(
+  failedAtMs: number,
+  tries: number,
+  nowMs: number,
+  retryMs: number,
+  maxTries: number,
+): boolean {
+  return tries < maxTries && nowMs - failedAtMs >= retryMs;
+}
+
+// The newest remote branch of an earlier try for the issue (sandcastle/issue-N-<ms>).
+// A new try continues on it, so the work of a stopped implementer is not lost.
+export function earlierBranchFor(
+  issue: number,
+  branches: string[],
+): string | undefined {
+  const re = new RegExp(`^sandcastle/issue-${issue}-(\\d+)$`);
+  return branches
+    .map((b) => b.replace(/^refs\/heads\//, ""))
+    .filter((b) => re.test(b))
+    .sort((a, b) => Number(re.exec(b)![1]) - Number(re.exec(a)![1]))[0];
 }
 
 // ---------------------------------------------------------------------------
