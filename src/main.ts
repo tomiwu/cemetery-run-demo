@@ -2,6 +2,7 @@ import "./styles.css";
 import { Vector3, WebGLRenderer, type Camera, type Scene } from "three";
 import { CONFIG } from "./config";
 import { blendHearse, type HearseState } from "./logic/hearse";
+import { pickupZone } from "./logic/delivery";
 import { createInput } from "./logic/input";
 import { introProgress } from "./logic/intro";
 import { buildMap } from "./logic/map";
@@ -12,7 +13,12 @@ import { createWorld, stepWorld, type World } from "./logic/world";
 import { createGameScene } from "./render/game";
 import { createIntroScene } from "./render/intro";
 import { createJoystick } from "./ui/joystick";
-import { createScreens } from "./ui/screens";
+import { edgeArrow } from "./ui/edgeArrow";
+import { createScreens, type Goal } from "./ui/screens";
+
+/** The edge arrow stays this far (px) from the screen edge, and from the top (the HUD is there). */
+const EDGE_MARGIN = 44;
+const EDGE_TOP = 96;
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game");
 const ui = document.querySelector<HTMLElement>("#ui");
@@ -40,11 +46,13 @@ game.loaded
 const input = createInput(CONFIG.joystick);
 createJoystick(canvas, input);
 
-let world: World = createWorld(map);
-let previousHearse: HearseState = world.hearse;
-let accumulator = 0;
 let rounds = 0;
 let rng = createRandom(CONFIG.spawn.seed);
+let world: World = createWorld(map, rng);
+let previousHearse: HearseState = world.hearse;
+let accumulator = 0;
+/** Test hook: the real-time logic stands still, so that a test sets the state with `advance`. */
+let logicHeld = false;
 /** The last bump event and the number of bumps (test hook). */
 let lastBump: { x: number; z: number; impact: number; count: number } | null =
   null;
@@ -71,8 +79,8 @@ function send(event: SessionEvent): void {
       // A new seed for each round, and the same seeds in each test run.
       rounds += 1;
       rng = createRandom(CONFIG.spawn.seed + rounds);
-      world = createWorld(map);
-      screens.setScore(world.score);
+      world = createWorld(map, rng);
+      showHud(world);
       previousHearse = world.hearse;
       accumulator = 0;
       input.reset();
@@ -134,6 +142,33 @@ if (query.get("test") === "1") {
       frozenProgress = value;
     },
     hearse: () => ({ ...world.hearse }),
+    delivery: () => {
+      const target = world.graves.find(
+        (grave) => grave.id === world.delivery.targetGraveId,
+      );
+      const zone = pickupZone(map);
+      return {
+        coffin: world.delivery.coffin,
+        targetGraveId: world.delivery.targetGraveId,
+        target: target === undefined ? null : { x: target.x, z: target.z },
+        pickup: { x: zone.x, z: zone.z },
+        deliveries: world.delivery.deliveries,
+      };
+    },
+    timeLeft: () => world.round.timeLeft,
+    holdLogic: (hold) => {
+      logicHeld = hold;
+    },
+    screenPoint: (x, z) => {
+      game.camera.updateMatrixWorld();
+      goalPoint.set(x, 0.5, z).project(game.camera);
+      // A place behind the camera comes out mirrored from the projection: flip it back.
+      const sign = goalPoint.z > 1 ? -1 : 1;
+      return {
+        x: (sign * goalPoint.x * window.innerWidth) / 2,
+        y: (-sign * goalPoint.y * window.innerHeight) / 2,
+      };
+    },
     graves: () => world.graves.map((grave) => ({ ...grave })),
     lastBump: () => (lastBump === null ? null : { ...lastBump }),
     placeHearse: (x, z, heading, speed) => {
@@ -206,7 +241,48 @@ function shake(amplitude: number, seconds: number): void {
   }
 }
 
-/** Start the effects for the events of one logic step: pop, bump, grave break. */
+/** Show the score, the time and the coffin in the HUD. */
+function showHud(current: World): void {
+  screens.setScore(current.score);
+  screens.setTimeLeft(current.round.timeLeft);
+  screens.setCoffin(current.delivery.coffin);
+}
+
+const goalPoint = new Vector3();
+
+/** Turn the HUD edge arrow to the goal: the chapel without a coffin, the dug grave with one. */
+function showGoal(current: World): void {
+  const goal: Goal =
+    current.delivery.coffin === "atChapel" ? "chapel" : "grave";
+  const target = current.graves.find(
+    (grave) => grave.id === current.delivery.targetGraveId,
+  );
+  const place = goal === "chapel" ? pickupZone(map) : target;
+  if (place === undefined) {
+    screens.setGoal(goal, null);
+    return;
+  }
+  game.camera.updateMatrixWorld();
+  goalPoint.set(place.x, 0.5, place.z).project(game.camera);
+  const behind = goalPoint.z > 1;
+  const goalNdc = { x: goalPoint.x, y: goalPoint.y };
+  // The arrow points from the hearse to the goal.
+  goalPoint.set(current.hearse.x, 0.8, current.hearse.z).project(game.camera);
+  screens.setGoal(
+    goal,
+    edgeArrow(
+      goalNdc,
+      { x: goalPoint.x, y: goalPoint.y },
+      behind,
+      window.innerWidth,
+      window.innerHeight,
+      EDGE_MARGIN,
+      EDGE_TOP,
+    ),
+  );
+}
+
+/** Start the effects for the events of one logic step: pop, bump, grave break, delivery, end. */
 function showEvents(current: World): void {
   for (const event of current.events) {
     if (event.type === "zombieHit") {
@@ -229,13 +305,21 @@ function showEvents(current: World): void {
     } else if (event.type === "graveBroken") {
       game.breakGrave(event.id, event.x, event.z);
       shake(CONFIG.graveHit.shake.amplitude, CONFIG.graveHit.shake.seconds);
+    } else if (event.type === "coffinDelivered") {
+      game.delivered(event.graveId);
+    } else if (event.type === "roundEnded") {
+      screens.setResult(event.result);
+      send("timeUp");
     }
   }
-  screens.setScore(current.score);
+  showHud(current);
 }
 
 /** Run the logic in fixed steps and return the share of the next step that is left. */
 function stepLogic(frameSeconds: number): number {
+  if (logicHeld) {
+    return 0;
+  }
   const step = CONFIG.logicStepSeconds;
   accumulator += frameSeconds;
   // A very slow frame drops the extra time, so the loop cannot run away.
@@ -259,7 +343,9 @@ renderer.setAnimationLoop((time: number) => {
       blendHearse(previousHearse, world.hearse, alpha),
       world.zombies,
       frameSeconds,
+      world.delivery,
     );
+    showGoal(world);
     draw(game.scene, game.camera);
     return;
   }

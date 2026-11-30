@@ -59,6 +59,6 @@ export function resolveHits(
     hearse: events.length > 0 ? { ...hearse, speed } : hearse,
     zombies: result,
     events,
-    scoreAdded: events.length * CONFIG.hit.score,
+    scoreAdded: events.length * CONFIG.score.pop,
   };
 }

@@ -1,11 +1,58 @@
+import type { RoundResult } from "../logic/round";
 import type { SessionEvent, SessionState } from "../logic/session";
 import { STRINGS } from "../strings";
+import type { EdgeArrow } from "./edgeArrow";
+
+/** What the player drives to now: the chapel (no coffin) or the dug grave (coffin in the hearse). */
+export type Goal = "chapel" | "grave";
 
 export interface Screens {
   /** Show the screen for a session state. Other screens go away. */
   show: (state: SessionState) => void;
   /** Show the score in the HUD. */
   setScore: (score: number) => void;
+  /** Show the time left in the HUD as m:ss. */
+  setTimeLeft: (seconds: number) => void;
+  /** Show the coffin icon: an outline at the chapel, filled in the hearse. */
+  setCoffin: (coffin: "atChapel" | "inHearse") => void;
+  /** Show the edge arrow for the goal. Null hides it (the goal is on the screen). */
+  setGoal: (goal: Goal, arrow: EdgeArrow | null) => void;
+  /** The result that the end screen shows. Call it before `show("ended")`. */
+  setResult: (result: RoundResult) => void;
+}
+
+/** Seconds as m:ss. The display rounds up, so 0:00 shows only at the end. */
+export function formatTime(seconds: number): string {
+  const whole = Math.max(0, Math.ceil(seconds - 1e-9));
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  return `${String(minutes)}:${rest < 10 ? "0" : ""}${String(rest)}`;
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+
+/** A coffin outline as an SVG icon. The fill is set by the CSS state of the parent. */
+function coffinIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "coffin-icon");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS(SVG, "path");
+  shape.setAttribute("d", "M9 2h6l4 6-3 14H8L5 8z");
+  svg.append(shape);
+  return svg;
+}
+
+/** The arrow of the edge arrow: it points up before it is turned. */
+function arrowIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "edge-arrow-icon");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS(SVG, "path");
+  shape.setAttribute("d", "M12 2l9 17-9-4-9 4z");
+  svg.append(shape);
+  return svg;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -51,9 +98,69 @@ export function createScreens(
     return screen;
   }
 
+  function endScreen(result: RoundResult): HTMLElement {
+    const screen = element("div", "screen screen-end");
+    const card = element("div", "end-card");
+    const line = (className: string, label: string, value: number) =>
+      element("p", `end-line ${className}`, `${label} ${String(value)}`);
+    const again = element("button", "play-again", STRINGS.playAgain);
+    again.type = "button";
+    again.addEventListener("click", () => {
+      send("restart");
+    });
+    card.append(
+      element("h2", "end-title", STRINGS.endTitle),
+      line("end-deliveries", STRINGS.deliveries, result.deliveries),
+      line("end-popped", STRINGS.zombiesPopped, result.popped),
+      line("end-total", STRINGS.total, result.score),
+      again,
+    );
+    screen.append(card);
+    return screen;
+  }
+
   const hud = element("div", "hud");
+  const timeText = element("p", "hud-time");
+  timeText.setAttribute("aria-label", STRINGS.timeLeft);
   const scoreText = element("p", "hud-score");
-  hud.append(scoreText);
+  const coffin = element("div", "hud-coffin");
+  coffin.append(coffinIcon());
+  hud.append(timeText, scoreText, coffin);
+  const edge = element("div", "edge-arrow");
+  edge.hidden = true;
+  edge.append(arrowIcon());
+  hud.append(edge);
+  let result: RoundResult = { deliveries: 0, popped: 0, score: 0 };
+  let shownTime = "";
+  function setTimeLeft(seconds: number): void {
+    const text = formatTime(seconds);
+    if (text !== shownTime) {
+      shownTime = text;
+      timeText.textContent = text;
+    }
+  }
+  setTimeLeft(0);
+  function setCoffin(state: "atChapel" | "inHearse"): void {
+    if (coffin.dataset["state"] !== state) {
+      coffin.dataset["state"] = state;
+      coffin.setAttribute(
+        "aria-label",
+        state === "atChapel" ? STRINGS.coffinAtChapel : STRINGS.coffinInHearse,
+      );
+    }
+  }
+  setCoffin("atChapel");
+  function setGoal(goal: Goal, arrow: EdgeArrow | null): void {
+    edge.dataset["goal"] = goal;
+    edge.setAttribute(
+      "aria-label",
+      goal === "chapel" ? STRINGS.goalChapel : STRINGS.goalGrave,
+    );
+    edge.hidden = arrow === null;
+    if (arrow !== null) {
+      edge.style.transform = `translate(${arrow.x.toFixed(1)}px, ${arrow.y.toFixed(1)}px) rotate(${arrow.angle.toFixed(3)}rad)`;
+    }
+  }
   let shownScore = -1;
   function setScore(score: number): void {
     if (score !== shownScore) {
@@ -65,10 +172,19 @@ export function createScreens(
 
   return {
     setScore,
+    setTimeLeft,
+    setCoffin,
+    setGoal,
+    setResult(value) {
+      result = value;
+    },
     show(state) {
       root.replaceChildren();
       if (state === "playing") {
         root.append(hud);
+      }
+      if (state === "ended") {
+        root.append(endScreen(result));
       }
       if (state === "intro") {
         root.append(introScreen());

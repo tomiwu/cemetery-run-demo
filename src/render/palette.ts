@@ -90,6 +90,15 @@ export const PALETTE = {
   zombieShirtGrey: "#6E6A63",
   zombieShirtBrown: "#5A4632",
   zombiePants: "#4A453D",
+  /** Delivery: coffin wood, brass, fresh earth, dark pit, shovel steel. The accent is the arrow. */
+  coffinWood: "#3B2417",
+  coffinWoodLight: "#5A3A24",
+  brass: "#C99A4B",
+  freshEarth: "#6B4E2E",
+  pit: "#0A0908",
+  shovelSteel: "#9A9A94",
+  shovelWood: "#7A5A38",
+  accent: "#E0A24A",
   /** UI palette (Candle Graphite). */
   uiBackground: "#161513",
 } as const;
