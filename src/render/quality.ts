@@ -26,8 +26,6 @@ export interface QualityTargets {
 export interface QualityApplier {
   /** Set the renderer, the lights and the shadows to a level. No reload. */
   apply: (level: QualityLevel) => void;
-  /** Use this device pixel ratio from now on (the screen can change) and apply the level again. */
-  setDevicePixelRatio: (ratio: number) => void;
 }
 
 /**
@@ -39,12 +37,11 @@ export function createQualityApplier(
   targets: QualityTargets,
   devicePixelRatio: number,
 ): QualityApplier {
-  let ratio = devicePixelRatio;
   let current: QualityLevel | null = null;
 
   const apply = (level: QualityLevel): void => {
     const settings = levelSettings(level);
-    renderer.setPixelRatio(pixelRatioFor(level, ratio));
+    renderer.setPixelRatio(pixelRatioFor(level, devicePixelRatio));
 
     const shadows = settings.shadowType !== "off";
     const shadowsChanged =
@@ -83,13 +80,5 @@ export function createQualityApplier(
     current = level;
   };
 
-  return {
-    apply,
-    setDevicePixelRatio: (value) => {
-      ratio = value;
-      if (current !== null) {
-        apply(current);
-      }
-    },
-  };
+  return { apply };
 }

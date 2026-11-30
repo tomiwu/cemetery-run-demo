@@ -98,17 +98,4 @@ describe("quality applier", () => {
     s.applier.apply("low");
     expect(s.material.version).toBeGreaterThan(versionAfterFirst);
   });
-
-  it("uses a new device pixel ratio at once", () => {
-    const s = setup();
-    s.applier.apply("high");
-    s.applier.setDevicePixelRatio(1.25);
-    expect(s.ratios).toEqual([2, 1.25]);
-  });
-
-  it("a new ratio before the first level changes nothing", () => {
-    const s = setup();
-    s.applier.setDevicePixelRatio(2);
-    expect(s.ratios).toEqual([]);
-  });
 });
