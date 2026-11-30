@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CONFIG } from "../config";
 import { hearseCircles, pushOut, resolveHearse, type Shape } from "./collision";
 import { stepHearse, type HearseState } from "./hearse";
-import { buildMap, type Rect } from "./map";
+import { buildMap, chapelDoor, type Rect } from "./map";
 
 const map = buildMap(CONFIG.map);
 const M = CONFIG.map;
@@ -345,5 +345,14 @@ describe("driving on the map", () => {
         hearseCircles(start).some((body) => pushOut(body, shape) !== null),
       ),
     ).toBe(false);
+  });
+});
+
+describe("chapelDoor", () => {
+  it("is on the south side of the chapel", () => {
+    const map = buildMap(CONFIG.map);
+    const door = chapelDoor(map);
+    expect(door.x).toBe(map.chapel.x);
+    expect(door.z).toBe(map.chapel.z + map.chapel.depth / 2);
   });
 });

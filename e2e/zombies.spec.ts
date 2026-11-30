@@ -23,7 +23,7 @@ async function startGame(page: Page): Promise<void> {
     .toBe(true);
 }
 
-test("zombies appear between the graves and walk to the chapel", async ({
+test("zombies chase a near hearse and the horde stays in view of the camera", async ({
   page,
 }, testInfo) => {
   test.setTimeout(300_000);
@@ -38,27 +38,39 @@ test("zombies appear between the graves and walk to the chapel", async ({
   });
 
   await startGame(page);
-  // Software WebGL counts less game time per second, so wait for the zombie, not for the clock.
-  await expect
-    .poll(async () => (await zombies(page)).length, { timeout: 90_000 })
-    .toBeGreaterThanOrEqual(1);
-  const first = (await zombies(page))[0];
-  expect(first?.state).toBe("walking");
-  // Let a few more zombies walk, then check that they move toward the chapel (north, -z).
-  await expect
-    .poll(async () => (await zombies(page)).length, { timeout: 90_000 })
-    .toBeGreaterThanOrEqual(3);
-  await page.waitForTimeout(1500);
-  const later = (await zombies(page)).find((zombie) => zombie.id === first?.id);
-  expect(later).toBeDefined();
-  expect(later?.z ?? 0).toBeLessThan((first?.z ?? 0) - 0.2);
+  // The horde is there from the start.
+  expect((await zombies(page)).length).toBeGreaterThanOrEqual(10);
+  expect((await zombies(page))[0]?.state).toBe("walking");
 
-  // Wait for a group of 4 zombies (the least that the shot needs; software WebGL on a slow
-  // runner spawns slowly), then steer the hearse next to them, until at least 4 zombies
-  // are inside the camera frame. The hearse stays about 8 m south of the group.
-  await expect
-    .poll(async () => (await zombies(page)).length, { timeout: 90_000 })
-    .toBeGreaterThanOrEqual(4);
+  // A zombie 4 m ahead of the standing hearse walks toward it.
+  await page.evaluate(() => {
+    window.__game?.holdLogic(true);
+    window.__game?.placeZombieAhead();
+  });
+  const placed = Math.max(...(await zombies(page)).map((zombie) => zombie.id));
+  const distance = async (): Promise<number> =>
+    page.evaluate((id) => {
+      const zombie = window.__game?.zombies().find((item) => item.id === id);
+      const hearse = window.__game?.hearse();
+      if (zombie === undefined || hearse === undefined) {
+        return -1;
+      }
+      return Math.hypot(zombie.x - hearse.x, zombie.z - hearse.z);
+    }, placed);
+  const before = await distance();
+  await page.evaluate(() => {
+    window.__game?.advance(0.5);
+  });
+  const after = await distance();
+  expect(before).toBeGreaterThan(3);
+  expect(after).toBeGreaterThanOrEqual(0);
+  expect(after).toBeLessThan(before - 0.2);
+  await page.evaluate(() => {
+    window.__game?.holdLogic(false);
+  });
+
+  // Steer the hearse next to the group, until at least 4 zombies are inside the camera frame.
+  // The hearse stays about 8 m south of the group.
   let held = "";
   const hold = async (key: string): Promise<void> => {
     if (key !== held) {

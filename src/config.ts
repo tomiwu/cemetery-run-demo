@@ -156,26 +156,62 @@ export const CONFIG = {
   },
   /** No zombie spawns closer than this to the hearse, in metres. */
   spawnMinDistance: 6,
-  /** Zombies. Waves change the spawn numbers later. */
+  /**
+   * Waves (PRD D8, section 3). Wave 0 is the first `seconds`. Each next wave has a shorter
+   * spawn interval, faster zombies and a higher maximum. The caps keep every wave possible:
+   * the hearse (10 m/s) is always faster than the fastest zombie.
+   */
+  waves: {
+    /** Length of a wave in seconds. */
+    seconds: 10,
+    /** The numbers of wave 0. */
+    first: { interval: 1.2, speed: 1.0, minAlive: 10, maxAlive: 14 },
+    /** Each next wave: the interval times this factor. */
+    intervalFactor: 0.85,
+    /** Each next wave: this much more speed (m/s) and this many more zombies at most. */
+    speedStep: 0.15,
+    maxAliveStep: 4,
+    /** Caps: the shortest interval (s), the top speed (m/s) and the most zombies. */
+    minInterval: 0.4,
+    maxSpeed: 2.2,
+    maxAliveCap: 30,
+    /** The HUD banner "Wave N" shows for this many seconds at the start of each wave after 0. */
+    bannerSeconds: 1.2,
+  },
+  /** Zombie spawn. */
   spawn: {
-    /** Seconds between two spawns. */
-    baseInterval: 2.5,
-    /** Walk speed in m/s. */
-    baseSpeed: 0.9,
-    /** Most zombies that walk at the same time. */
-    maxAlive: 24,
     /** Seed of the random function for the spawn points. */
     seed: 11,
   },
   zombie: {
     /** Collision circle radius in metres. */
     radius: 0.35,
-    /** A zombie that is this close to the chapel door has arrived. */
-    arriveDistance: 1.5,
+    /** A zombie this close (m) to the hearse walks toward it. Others wander. */
+    chaseRadius: 14,
+    /** A wandering zombie picks a new random point after this many seconds (least, most). */
+    wanderSeconds: { min: 3, max: 6 },
+    /** A wander point is this far (m) from the zombie (least, most). */
+    wanderDistance: { min: 4, max: 10 },
+    /** A wander point is at least this far (m) inside the walls. */
+    wanderWallMargin: 2,
+    /** A wandering zombie that is this close (m) to its point picks a new one. */
+    wanderArrive: 0.6,
+    /** A new zombie keeps this distance (m) to the other zombies when a free spawn point exists. */
+    spawnSpacing: 1,
     /** Longest logic step in seconds. */
     maxStepSeconds: 0.1,
     /** Height of the drawn zombie in metres. */
     height: 1.6,
+    /**
+     * The area that the chase camera sees: from `near` to `far` metres ahead (north) of the
+     * hearse and up to `halfWidth` metres to each side. `share` of the spawns and of the wander
+     * points are in this band.
+     */
+    view: { near: 8, far: 24, halfWidth: 10, share: 0.7 },
+    /** A wander point is not closer than this (m) to the hearse on the camera side. */
+    behindClear: 4,
+    /** A chasing zombie stops this far (m) outside the hearse hull. */
+    hullGap: 0.3,
   },
   /** The hearse hits zombies (PRD section 3). */
   hit: {

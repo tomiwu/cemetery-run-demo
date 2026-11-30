@@ -3,6 +3,7 @@ import { CONFIG } from "../config";
 import { buildMap } from "./map";
 import { createRandom } from "./random";
 import { pickupZone } from "./delivery";
+import { waveAt, waveParams } from "./waves";
 import { blocked } from "./zombies";
 import { createWorld, stepWorld, type World } from "./world";
 
@@ -29,7 +30,7 @@ function longRound(world: World): World {
 }
 
 describe("createWorld", () => {
-  it("starts with the hearse at the start point and no zombies", () => {
+  it("starts with the hearse at the start point", () => {
     const world = createWorld(map, createRandom(1));
     expect(world.hearse).toEqual({
       x: map.hearseStart.x,
@@ -37,7 +38,6 @@ describe("createWorld", () => {
       heading: map.hearseStart.heading,
       speed: 0,
     });
-    expect(world.zombies).toEqual([]);
     expect(world.time).toBe(0);
     expect(world.events).toEqual([]);
   });
@@ -65,51 +65,161 @@ describe("stepWorld", () => {
     );
   });
 
-  it("spawns the first zombie after the spawn interval", () => {
-    const rng = createRandom(CONFIG.spawn.seed);
-    const early = run(
-      createWorld(map, createRandom(1)),
-      CONFIG.spawn.baseInterval - 0.5,
-      rng,
-    );
-    expect(early.zombies).toHaveLength(0);
-    const later = run(early, 1, rng);
-    expect(later.zombies).toHaveLength(1);
-  });
-
-  it("spawns one zombie each interval", () => {
-    const world = run(
-      createWorld(map, createRandom(1)),
-      CONFIG.spawn.baseInterval * 4 + 0.2,
+  it("spawns a new zombie each wave-0 interval when fewer than the maximum walk", () => {
+    // Pop the horde so that many zombies are missing, but keep the minimum filled.
+    const world = createWorld(map, createRandom(1));
+    const alive = world.zombies.length;
+    expect(alive).toBe(waveParams(0).minAlive);
+    const later = run(
+      world,
+      waveParams(0).spawnInterval + 0.1,
       createRandom(2),
     );
-    expect(world.zombies.length).toBe(4);
-    expect(new Set(world.zombies.map((z) => z.id)).size).toBe(4);
+    expect(later.zombies.length).toBe(alive + 1);
+    expect(new Set(later.zombies.map((z) => z.id)).size).toBe(alive + 1);
   });
 
-  it("never has more walking zombies than the maximum", () => {
+  it("never has more walking zombies than the maximum of the wave", () => {
     let world = longRound(createWorld(map, createRandom(1)));
     const rng = createRandom(3);
     for (let i = 0; i < 60 * 200; i += 1) {
       world = stepWorld(world, NO_INPUT, STEP, rng);
       expect(
         world.zombies.filter((z) => z.state === "walking").length,
-      ).toBeLessThanOrEqual(CONFIG.spawn.maxAlive);
+      ).toBeLessThanOrEqual(waveParams(waveAt(world.time)).maxAlive);
+    }
+    // At the end of a long round the maximum is the cap, and the horde fills it.
+    expect(world.zombies.length).toBe(CONFIG.waves.maxAliveCap);
+  });
+
+  it("starts the round with the horde: at least 10 zombies walk at time 0", () => {
+    const world = createWorld(map, createRandom(1));
+    expect(world.zombies.length).toBeGreaterThanOrEqual(10);
+    expect(world.zombies.every((z) => z.state === "walking")).toBe(true);
+    expect(new Set(world.zombies.map((z) => z.id)).size).toBe(
+      world.zombies.length,
+    );
+    expect(world.nextId).toBe(world.zombies.length + 1);
+  });
+
+  it("has at least 10 walking zombies at every step of a full round (seed 1)", () => {
+    const rng = createRandom(1);
+    let world = createWorld(map, rng);
+    let least = Infinity;
+    // The hearse drives around and pops zombies on the way.
+    for (let i = 0; i < Math.round(CONFIG.round.seconds / STEP) + 60; i += 1) {
+      const t = i * STEP;
+      world = stepWorld(world, { x: Math.sin(t * 0.8), y: -1 }, STEP, rng);
+      least = Math.min(
+        least,
+        world.zombies.filter((z) => z.state === "walking").length,
+      );
+    }
+    expect(world.round.phase).toBe("ended");
+    expect(world.popped).toBeGreaterThan(0);
+    expect(least).toBeGreaterThanOrEqual(CONFIG.waves.first.minAlive);
+  });
+
+  it("refills the horde at once when zombies pop", () => {
+    const world = createWorld(map, createRandom(1));
+    // Mark 6 zombies as popped, as if the hearse hit them.
+    const hurt = world.zombies.map((z, i) =>
+      i < 6 ? { ...z, state: "popped" as const } : z,
+    );
+    const next = stepWorld(
+      { ...world, zombies: hurt },
+      NO_INPUT,
+      STEP,
+      createRandom(3),
+    );
+    expect(next.zombies.filter((z) => z.state === "walking").length).toBe(
+      waveParams(0).minAlive,
+    );
+  });
+
+  it("walks the zombies toward a near hearse and keeps the far ones wandering", () => {
+    const rng = createRandom(1);
+    let world = createWorld(map, rng);
+    world = run(world, 6, rng);
+    const { hearse } = world;
+    const near = world.zombies.filter(
+      (z) =>
+        Math.hypot(z.x - hearse.x, z.z - hearse.z) <= CONFIG.zombie.chaseRadius,
+    );
+    const next = stepWorld(world, NO_INPUT, STEP, rng);
+    for (const z of near) {
+      const after = next.zombies.find((item) => item.id === z.id);
+      if (after !== undefined && after.state === "walking") {
+        expect(
+          Math.hypot(after.x - hearse.x, after.z - hearse.z),
+        ).toBeLessThanOrEqual(
+          Math.hypot(z.x - hearse.x, z.z - hearse.z) + 1e-9,
+        );
+      }
     }
   });
 
-  it("reports an arrived zombie in the events of that step only", () => {
-    let world = longRound(createWorld(map, createRandom(1)));
-    const rng = createRandom(5);
-    let seen = 0;
-    for (let i = 0; i < 60 * 120; i += 1) {
+  it("sends a waveStarted event at 10 s, 20 s and so on, and none for wave 0", () => {
+    const rng = createRandom(1);
+    let world = longRound(createWorld(map, rng));
+    const waves: number[] = [];
+    for (let i = 0; i < Math.round(35 / STEP); i += 1) {
       world = stepWorld(world, NO_INPUT, STEP, rng);
       for (const event of world.events) {
-        expect(event.type).toBe("zombieArrived");
-        seen += 1;
+        if (event.type === "waveStarted") {
+          waves.push(event.wave);
+        }
       }
     }
-    expect(seen).toBeGreaterThan(0);
+    expect(waves).toEqual([1, 2, 3]);
+  });
+
+  it("spawns faster zombies in a later wave", () => {
+    const rng = createRandom(1);
+    let world = longRound(createWorld(map, rng));
+    const known = new Map<number, number>();
+    for (let i = 0; i < Math.round(45 / STEP); i += 1) {
+      world = stepWorld(world, NO_INPUT, STEP, rng);
+      for (const z of world.zombies) {
+        if (!known.has(z.id)) {
+          known.set(z.id, z.speed);
+        }
+      }
+    }
+    const speeds = [...known.values()];
+    expect(Math.min(...speeds)).toBe(waveParams(0).speed);
+    expect(Math.max(...speeds)).toBe(waveParams(4).speed);
+    expect(Math.max(...speeds)).toBeLessThanOrEqual(CONFIG.waves.maxSpeed);
+  });
+
+  it("never spawns a zombie in the pickup zone or the dug grave zone", () => {
+    const rng = createRandom(7);
+    let world = longRound(createWorld(map, rng));
+    const known = new Set<number>();
+    const check = (w: World): void => {
+      const target = w.graves.find((g) => g.id === w.delivery.targetGraveId);
+      const pickup = pickupZone(map);
+      for (const z of w.zombies) {
+        if (!known.has(z.id)) {
+          known.add(z.id);
+          expect(Math.hypot(z.x - pickup.x, z.z - pickup.z)).toBeGreaterThan(
+            CONFIG.delivery.pickupRadius,
+          );
+          if (target !== undefined) {
+            expect(Math.hypot(z.x - target.x, z.z - target.z)).toBeGreaterThan(
+              CONFIG.delivery.graveRadius,
+            );
+          }
+        }
+      }
+    };
+    check(world);
+    for (let i = 0; i < 60 * 90; i += 1) {
+      const t = i * STEP;
+      world = stepWorld(world, { x: Math.sin(t * 0.8), y: -1 }, STEP, rng);
+      check(world);
+    }
+    expect(known.size).toBeGreaterThan(30);
   });
 
   it("does not save up spawns when no spawn point is free", () => {
@@ -117,14 +227,14 @@ describe("stepWorld", () => {
     const rng = createRandom(4);
     const waited = run(
       createWorld(empty, createRandom(1)),
-      CONFIG.spawn.baseInterval * 3,
+      waveParams(0).spawnInterval * 3,
       rng,
     );
     expect(waited.zombies).toHaveLength(0);
     expect(waited.spawnTimer).toBe(0);
     const open = stepWorld({ ...waited, map }, NO_INPUT, STEP, rng);
-    expect(open.zombies).toHaveLength(1);
-    expect(open.spawnTimer).toBeGreaterThan(CONFIG.spawn.baseInterval - 0.1);
+    expect(open.zombies.length).toBeGreaterThanOrEqual(1);
+    expect(open.spawnTimer).toBeGreaterThan(waveParams(0).spawnInterval - 0.1);
   });
 
   it("gives the same world for the same seed", () => {
@@ -165,19 +275,24 @@ const TOUCH_AHEAD =
   CONFIG.hit.zombieRadius -
   0.3;
 
+const AHEAD_ID = 1000;
+
 /** A walking zombie `metres` in front of the hearse. */
 function zombieAhead(world: World, metres: number): World {
   const { x, z, heading } = world.hearse;
   const zombie = {
-    id: world.nextId,
+    id: AHEAD_ID,
     x: x + Math.sin(heading) * metres,
     z: z + Math.cos(heading) * metres,
     heading: 0,
     speed: 0,
     state: "walking" as const,
     side: 0,
+    goalX: x,
+    goalZ: z,
+    goalLeft: 0,
   };
-  return { ...world, zombies: [zombie], nextId: world.nextId + 1 };
+  return { ...world, zombies: [zombie], nextId: AHEAD_ID + 1 };
 }
 
 describe("hits in stepWorld", () => {
@@ -191,7 +306,7 @@ describe("hits in stepWorld", () => {
     }
     expect(hits).toHaveLength(1);
     expect(world.score).toBe(1);
-    expect(world.zombies.some((zombie) => zombie.id === 1)).toBe(false);
+    expect(world.zombies.some((zombie) => zombie.id === AHEAD_ID)).toBe(false);
   });
 
   it("keeps the popped zombie in the list for one step, then removes it", () => {
@@ -204,9 +319,11 @@ describe("hits in stepWorld", () => {
         popStep = world;
       }
     }
-    expect(popStep?.zombies.find((z) => z.id === 1)?.state).toBe("popped");
+    expect(popStep?.zombies.find((z) => z.id === AHEAD_ID)?.state).toBe(
+      "popped",
+    );
     const after = stepWorld(popStep ?? world, { x: 0, y: 1 }, STEP, rng);
-    expect(after.zombies.some((zombie) => zombie.id === 1)).toBe(false);
+    expect(after.zombies.some((zombie) => zombie.id === AHEAD_ID)).toBe(false);
     expect(after.events.some((event) => event.type === "zombieHit")).toBe(
       false,
     );
@@ -435,6 +552,7 @@ describe("round in stepWorld", () => {
       ends.push(...world.events.filter((event) => event.type === "roundEnded"));
     }
     expect(world.round.phase).toBe("ended");
+    expect(world.popped).toBeGreaterThan(0);
     expect(ends).toHaveLength(1);
     expect(world.round.result).toEqual({
       deliveries: 2,

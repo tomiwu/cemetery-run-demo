@@ -327,3 +327,8 @@ export function buildMap(cfg: MapConfig): CemeteryMap {
     lightposts,
   };
 }
+
+/** The point in front of the chapel door. */
+export function chapelDoor(map: CemeteryMap): Vec {
+  return { x: map.chapel.x, z: map.chapel.z + map.chapel.depth / 2 };
+}

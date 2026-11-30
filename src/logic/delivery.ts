@@ -2,8 +2,7 @@ import { CONFIG } from "../config";
 import type { Grave } from "./graves";
 import type { HearseState } from "./hearse";
 import type { Vec } from "./collision";
-import type { CemeteryMap } from "./map";
-import { chapelDoor } from "./zombies";
+import { chapelDoor, type CemeteryMap } from "./map";
 
 /**
  * The coffin delivery loop (PRD D21, section 3). The coffin waits at the chapel. The hearse loads

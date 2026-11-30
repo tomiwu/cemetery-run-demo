@@ -10,9 +10,8 @@ import {
 import type { DeliveryState } from "./delivery";
 import { createGraves, type Grave } from "./graves";
 import type { HearseState } from "./hearse";
-import { buildMap } from "./map";
+import { buildMap, chapelDoor } from "./map";
 import { createRandom } from "./random";
-import { chapelDoor } from "./zombies";
 
 const map = buildMap(CONFIG.map);
 const D = CONFIG.delivery;

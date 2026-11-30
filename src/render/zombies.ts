@@ -21,7 +21,7 @@ import { zombiePose } from "./zombieLook";
 /**
  * Draws the zombies (`src/logic/zombies.ts`): cartoon low-poly figures, green-grey skin, torn grey
  * and brown clothes, arms forward, a slow shambling walk. Each body part is one InstancedMesh with
- * `CONFIG.spawn.maxAlive` instances, so the whole crowd is a few draw calls. During play nothing is
+ * `CONFIG.waves.maxAliveCap` instances, so the whole crowd is a few draw calls. During play nothing is
  * created or destroyed: an instance that is not in use is scaled to zero.
  */
 
@@ -62,7 +62,7 @@ function material(vertexColors = true): MeshStandardMaterial {
     flatShading: true,
     // A little skin-coloured self light: the figures stay readable against the dark ground.
     emissive: new Color(PALETTE.zombieSkin),
-    emissiveIntensity: 0.15,
+    emissiveIntensity: 0.2,
   });
 }
 
@@ -95,9 +95,12 @@ function armGeometry(): BufferGeometry {
   });
   batch.add(new BoxGeometry(0.14, 0.26, 0.14), {
     y: -0.41,
-    color: PALETTE.zombieSkin,
+    color: PALETTE.zombieArm,
   });
-  batch.add(new BoxGeometry(0.17, 0.12, 0.17), { y: -0.6, color: "#7E9169" });
+  batch.add(new BoxGeometry(0.17, 0.12, 0.17), {
+    y: -0.6,
+    color: PALETTE.zombieArm,
+  });
   return batch.build();
 }
 
@@ -171,7 +174,7 @@ function headGeometry(): BufferGeometry {
   batch.add(new BoxGeometry(0.05, 0.06, 0.04), {
     y: centre - 0.02,
     z: 0.17,
-    color: "#7E9169",
+    color: PALETTE.zombieArm,
   });
   batch.add(new BoxGeometry(0.2, 0.06, 0.16), {
     x: -0.05,
@@ -191,7 +194,7 @@ function headGeometry(): BufferGeometry {
 export function createZombieLayer(): ZombieLayer {
   const group = new Group();
   group.name = "zombies";
-  const count = CONFIG.spawn.maxAlive;
+  const count = CONFIG.waves.maxAliveCap;
   const scale = CONFIG.zombie.height / MODEL_HEIGHT;
 
   const make = (geometry: BufferGeometry, name: string): InstancedMesh => {

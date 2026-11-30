@@ -5,6 +5,8 @@ export const STRINGS = {
   tapToStart: "Tap to start",
   controlHint: "Drag anywhere to drive",
   score: "Score",
+  /** The banner at the start of a wave. The number is the wave number as the player counts it. */
+  wave: (number: number): string => `Wave ${String(number)}`,
   /** Screen reader texts of the HUD. */
   timeLeft: "Time left",
   coffinAtChapel: "Coffin at the chapel",
