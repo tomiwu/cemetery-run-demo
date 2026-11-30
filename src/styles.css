@@ -351,9 +351,13 @@ body {
 /* HUD: the wave banner below the score. It shows for `CONFIG.waves.bannerSeconds` (set in code). */
 .hud-wave {
   position: absolute;
-  top: calc(30% + env(safe-area-inset-top));
-  left: 0;
-  right: 0;
+  top: calc(22% + env(safe-area-inset-top));
+  left: 50%;
+  translate: -50% 0;
+  padding: 0.1em 0.7em;
+  border-radius: 0.4em;
+  background: rgb(22 21 19 / 0.5);
+  white-space: nowrap;
   margin: 0;
   text-align: center;
   font-family: var(--font-title);

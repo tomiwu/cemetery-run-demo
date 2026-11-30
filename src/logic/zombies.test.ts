@@ -38,6 +38,22 @@ function walker(x: number, z: number, id = 1): Zombie {
   };
 }
 
+function isInView(
+  zombie: Zombie | null,
+  hearse: { x: number; z: number },
+): boolean {
+  if (zombie === null) {
+    return false;
+  }
+  const view = CONFIG.zombie.view;
+  const ahead = hearse.z - zombie.z;
+  return (
+    ahead >= view.near &&
+    ahead <= view.far &&
+    Math.abs(zombie.x - hearse.x) <= view.halfWidth
+  );
+}
+
 describe("spawnZombie", () => {
   it("puts a walking zombie on a spawn point with the wave speed", () => {
     const zombie = spawnZombie(worldWith(), createRandom(1), {
@@ -48,9 +64,23 @@ describe("spawnZombie", () => {
     expect(zombie?.state).toBe("walking");
     expect(zombie?.speed).toBe(1.45);
     expect(zombie?.id).toBe(1);
-    expect(
-      map.spawnPoints.some((p) => p.x === zombie?.x && p.z === zombie.z),
-    ).toBe(true);
+    const onPoint = map.spawnPoints.some(
+      (p) => p.x === zombie?.x && p.z === zombie.z,
+    );
+    const inBand = isInView(zombie, worldWith().hearse);
+    expect(onPoint || inBand).toBe(true);
+  });
+
+  it("puts most spawns in the band that the camera sees", () => {
+    const world = worldWith();
+    const random = createRandom(5);
+    let seen = 0;
+    for (let i = 0; i < 200; i += 1) {
+      if (isInView(spawnZombie(world, random, SETTINGS), world.hearse)) {
+        seen += 1;
+      }
+    }
+    expect(seen).toBeGreaterThan(100);
   });
 
   it("gives the same zombie for the same seed", () => {
@@ -130,9 +160,8 @@ describe("spawnZombie", () => {
     const random = createRandom(3);
     for (let i = 0; i < 100; i += 1) {
       const zombie = spawnZombie(worldWith([on]), random, SETTINGS);
-      expect(rest.some((p) => p.x === zombie?.x && p.z === zombie.z)).toBe(
-        true,
-      );
+      const onRest = rest.some((p) => p.x === zombie?.x && p.z === zombie.z);
+      expect(onRest || isInView(zombie, worldWith().hearse)).toBe(true);
     }
   });
 });
@@ -159,6 +188,29 @@ describe("stepZombies: chase", () => {
       Math.atan2(hearse.x - start.x, hearse.z - start.z),
       6,
     );
+  });
+
+  it("stops a chasing zombie outside the hull of a stopped hearse", () => {
+    const hearse = { x: 10, z: -5, heading: 0, speed: 0 };
+    let zombies = [walker(10 + 1.6, -5, 1)];
+    for (let i = 0; i < 30; i += 1) {
+      zombies = stepZombies(worldWith(zombies, hearse), 0.1, createRandom(1));
+    }
+    const limit =
+      CONFIG.collision.colliderRadius +
+      CONFIG.zombie.radius +
+      CONFIG.zombie.hullGap;
+    for (const offset of [
+      CONFIG.collision.colliderOffset,
+      -CONFIG.collision.colliderOffset,
+    ]) {
+      expect(
+        Math.hypot(
+          (zombies[0]?.x ?? 0) - hearse.x,
+          (zombies[0]?.z ?? 0) - (hearse.z + offset),
+        ),
+      ).toBeGreaterThanOrEqual(limit - 0.05);
+    }
   });
 
   it("chases a hearse that moves: the zombie follows it around", () => {

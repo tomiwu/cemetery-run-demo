@@ -35,7 +35,10 @@ export interface KeepOut extends Vec {
 /** The part of the world that the zombie code reads. */
 export interface ZombieWorld {
   map: CemeteryMap;
-  hearse: Vec;
+  hearse: Vec & {
+    heading?: number | undefined;
+    speed?: number | undefined;
+  };
   zombies: readonly Zombie[];
   /** The id of the next zombie. */
   nextId: number;
@@ -84,6 +87,24 @@ export function spawnZombie(
           zone.r + CONFIG.zombie.radius,
       ),
   );
+  const inView =
+    allowed.length === 0
+      ? null
+      : viewPoint(
+          world,
+          rng,
+          (x, z) =>
+            keepOut.every(
+              (zone) =>
+                Math.hypot(x - zone.x, z - zone.z) >
+                zone.r + CONFIG.zombie.radius,
+            ) &&
+            Math.hypot(x - world.hearse.x, z - world.hearse.z) >=
+              CONFIG.spawnMinDistance,
+        );
+  if (inView !== null) {
+    return makeZombie(world, settings, rng, inView);
+  }
   const apart = allowed.filter((point) =>
     alive.every(
       (zombie) =>
@@ -96,6 +117,15 @@ export function spawnZombie(
   if (point === undefined) {
     return null;
   }
+  return makeZombie(world, settings, rng, point);
+}
+
+function makeZombie(
+  world: ZombieWorld,
+  settings: SpawnSettings,
+  rng: () => number,
+  point: Vec,
+): Zombie {
   return {
     id: world.nextId,
     x: point.x,
@@ -108,6 +138,39 @@ export function spawnZombie(
     goalZ: point.z,
     goalLeft: 0,
   };
+}
+
+/**
+ * A free point in the band that the camera sees, or null. Only `CONFIG.zombie.view.share` of the
+ * calls try at all. It tries a few random points.
+ */
+function viewPoint(
+  world: ZombieWorld,
+  rng: () => number,
+  accept: (x: number, z: number) => boolean,
+): Vec | null {
+  const view = CONFIG.zombie.view;
+  if (rng() >= view.share) {
+    return null;
+  }
+  const { bounds } = world.map;
+  const margin = CONFIG.zombie.wanderWallMargin;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const x = world.hearse.x + (rng() * 2 - 1) * view.halfWidth;
+    const z = world.hearse.z - (view.near + rng() * (view.far - view.near));
+    if (
+      x < bounds.minX + margin ||
+      x > bounds.maxX - margin ||
+      z < bounds.minZ + margin ||
+      z > bounds.maxZ - margin
+    ) {
+      continue;
+    }
+    if (!blocked(world.map, x, z, world.graves) && accept(x, z)) {
+      return { x, z };
+    }
+  }
+  return null;
 }
 
 /** True when a zombie at (x, z) would touch an obstacle or a standing grave. */
@@ -135,28 +198,81 @@ export function blocked(
 /** A new random wander point near the zombie, inside the walls. */
 function pickWanderGoal(
   zombie: Zombie,
-  map: CemeteryMap,
+  world: ZombieWorld,
   rng: () => number,
 ): { x: number; z: number; left: number } {
+  const { map, hearse } = world;
   const config = CONFIG.zombie;
+  const clear = (x: number, z: number): boolean =>
+    z <= hearse.z ||
+    Math.hypot(x - hearse.x, z - hearse.z) >= config.behindClear;
+  const seen = viewPoint(world, rng, clear);
+  if (seen !== null) {
+    const time =
+      config.wanderSeconds.min +
+      rng() * (config.wanderSeconds.max - config.wanderSeconds.min);
+    return { x: seen.x, z: seen.z, left: time };
+  }
   const angle = rng() * Math.PI * 2;
   const distance =
     config.wanderDistance.min +
     rng() * (config.wanderDistance.max - config.wanderDistance.min);
   const margin = config.wanderWallMargin;
   const { bounds } = map;
-  const x = Math.min(
+  let x = Math.min(
     Math.max(zombie.x + Math.sin(angle) * distance, bounds.minX + margin),
     bounds.maxX - margin,
   );
-  const z = Math.min(
+  let z = Math.min(
     Math.max(zombie.z + Math.cos(angle) * distance, bounds.minZ + margin),
     bounds.maxZ - margin,
   );
+  if (!clear(x, z)) {
+    // Not near the camera side of the hearse: go the other way.
+    x = Math.min(
+      Math.max(2 * zombie.x - x, bounds.minX + margin),
+      bounds.maxX - margin,
+    );
+    z = Math.min(
+      Math.max(2 * zombie.z - z, bounds.minZ + margin),
+      bounds.maxZ - margin,
+    );
+  }
   const left =
     config.wanderSeconds.min +
     rng() * (config.wanderSeconds.max - config.wanderSeconds.min);
   return { x, z, left };
+}
+
+/**
+ * Push a point out of the hearse hull plus `CONFIG.zombie.hullGap`, along the contact normal.
+ * Not at a speed that hits zombies (`CONFIG.hit.minSpeed`). The hull is the two collision circles on the heading axis. Without a heading it is one circle.
+ */
+function outsideHull(hearse: ZombieWorld["hearse"], x: number, z: number): Vec {
+  const c = CONFIG.collision;
+  // A fast hearse still hits the zombie: only a slow or stopped hearse keeps zombies out.
+  if ((hearse.speed ?? 0) >= CONFIG.hit.minSpeed) {
+    return { x, z };
+  }
+  const heading = hearse.heading ?? 0;
+  const offsets =
+    hearse.heading === undefined ? [0] : [c.colliderOffset, -c.colliderOffset];
+  const limit = c.colliderRadius + CONFIG.zombie.radius + CONFIG.zombie.hullGap;
+  let px = x;
+  let pz = z;
+  // Two passes: the push out of one circle can go into the other.
+  for (const offset of [...offsets, ...offsets]) {
+    const cx = hearse.x + Math.sin(heading) * offset;
+    const cz = hearse.z + Math.cos(heading) * offset;
+    const d = Math.hypot(px - cx, pz - cz);
+    if (d < limit) {
+      const nx = d > 1e-6 ? (px - cx) / d : Math.cos(heading);
+      const nz = d > 1e-6 ? (pz - cz) / d : -Math.sin(heading);
+      px = cx + nx * limit;
+      pz = cz + nz * limit;
+    }
+  }
+  return { x: px, z: pz };
 }
 
 function stepZombie(
@@ -179,7 +295,7 @@ function stepZombie(
     goalLeft <= 0 ||
     Math.hypot(goalX - zombie.x, goalZ - zombie.z) <= CONFIG.zombie.wanderArrive
   ) {
-    const goal = pickWanderGoal(zombie, map, rng);
+    const goal = pickWanderGoal(zombie, world, rng);
     goalX = goal.x;
     goalZ = goal.z;
     goalLeft = goal.left;
@@ -199,10 +315,11 @@ function stepZombie(
     const x = zombie.x + Math.sin(heading) * length;
     const z = zombie.z + Math.cos(heading) * length;
     if (!blocked(map, x, z, graves)) {
+      const out = outsideHull(hearse, x, z);
       return {
         ...zombie,
-        x,
-        z,
+        x: out.x,
+        z: out.z,
         heading,
         side: attempt.side,
         goalX,

@@ -202,6 +202,16 @@ export const CONFIG = {
     maxStepSeconds: 0.1,
     /** Height of the drawn zombie in metres. */
     height: 1.6,
+    /**
+     * The area that the chase camera sees: from `near` to `far` metres ahead (north) of the
+     * hearse and up to `halfWidth` metres to each side. `share` of the spawns and of the wander
+     * points are in this band.
+     */
+    view: { near: 8, far: 24, halfWidth: 10, share: 0.7 },
+    /** A wander point is not closer than this (m) to the hearse on the camera side. */
+    behindClear: 4,
+    /** A chasing zombie stops this far (m) outside the hearse hull. */
+    hullGap: 0.3,
   },
   /** The hearse hits zombies (PRD section 3). */
   hit: {
