@@ -393,3 +393,20 @@ body {
     opacity: 0;
   }
 }
+
+.debug-overlay {
+  position: fixed;
+  top: calc(4rem + env(safe-area-inset-top));
+  left: 0.5rem;
+  z-index: 10;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  background: rgb(22 21 19 / 70%);
+  color: var(--color-text);
+  font:
+    11px/1.4 ui-monospace,
+    monospace;
+  pointer-events: none;
+  white-space: pre;
+}

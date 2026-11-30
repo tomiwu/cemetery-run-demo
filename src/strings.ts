@@ -19,4 +19,9 @@ export const STRINGS = {
   zombiesPopped: "Zombies popped",
   total: "Total",
   playAgain: "Play again",
+  /** The debug overlay (`?debug=1`). Developers read it, players do not see it. */
+  debugFps: "fps",
+  debugLevel: "level",
+  debugDrawCalls: "draw calls",
+  debugTriangles: "triangles",
 } as const;
