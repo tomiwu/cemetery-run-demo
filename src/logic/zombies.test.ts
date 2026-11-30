@@ -3,8 +3,9 @@ import { CONFIG } from "../config";
 import { pushOut } from "./collision";
 import { buildMap } from "./map";
 import { createRandom } from "./random";
+import { waveParams } from "./waves";
 import {
-  chapelDoor,
+  aliveCount,
   spawnZombie,
   stepZombies,
   type Zombie,
@@ -12,11 +13,13 @@ import {
 } from "./zombies";
 
 const map = buildMap(CONFIG.map);
+const SETTINGS = {
+  speed: waveParams(0).speed,
+  maxAlive: waveParams(0).maxAlive,
+};
+const FAR = { x: 0, z: map.hearseStart.z };
 
-function worldWith(
-  zombies: Zombie[] = [],
-  hearse = { x: 0, z: map.hearseStart.z },
-): ZombieWorld {
+function worldWith(zombies: Zombie[] = [], hearse = FAR): ZombieWorld {
   return { map, hearse, zombies, nextId: zombies.length + 1 };
 }
 
@@ -26,31 +29,24 @@ function walker(x: number, z: number, id = 1): Zombie {
     x,
     z,
     heading: 0,
-    speed: CONFIG.spawn.baseSpeed,
+    speed: SETTINGS.speed,
     state: "walking",
     side: 0,
+    goalX: x,
+    goalZ: z,
+    goalLeft: 0,
   };
 }
 
-const distanceToDoor = (zombie: Zombie): number => {
-  const door = chapelDoor(map);
-  return Math.hypot(zombie.x - door.x, zombie.z - door.z);
-};
-
-describe("chapelDoor", () => {
-  it("is on the south side of the chapel", () => {
-    const door = chapelDoor(map);
-    expect(door.x).toBe(map.chapel.x);
-    expect(door.z).toBe(map.chapel.z + map.chapel.depth / 2);
-  });
-});
-
 describe("spawnZombie", () => {
-  it("puts a walking zombie on a spawn point with the base speed", () => {
-    const zombie = spawnZombie(worldWith(), createRandom(1));
+  it("puts a walking zombie on a spawn point with the wave speed", () => {
+    const zombie = spawnZombie(worldWith(), createRandom(1), {
+      ...SETTINGS,
+      speed: 1.45,
+    });
     expect(zombie).not.toBeNull();
     expect(zombie?.state).toBe("walking");
-    expect(zombie?.speed).toBe(CONFIG.spawn.baseSpeed);
+    expect(zombie?.speed).toBe(1.45);
     expect(zombie?.id).toBe(1);
     expect(
       map.spawnPoints.some((p) => p.x === zombie?.x && p.z === zombie.z),
@@ -58,8 +54,8 @@ describe("spawnZombie", () => {
   });
 
   it("gives the same zombie for the same seed", () => {
-    expect(spawnZombie(worldWith(), createRandom(4))).toEqual(
-      spawnZombie(worldWith(), createRandom(4)),
+    expect(spawnZombie(worldWith(), createRandom(4), SETTINGS)).toEqual(
+      spawnZombie(worldWith(), createRandom(4), SETTINGS),
     );
   });
 
@@ -68,7 +64,7 @@ describe("spawnZombie", () => {
     for (const point of map.spawnPoints) {
       const world = worldWith([], { x: point.x + 1, z: point.z - 1 });
       for (let i = 0; i < 40; i += 1) {
-        const zombie = spawnZombie(world, random);
+        const zombie = spawnZombie(world, random, SETTINGS);
         if (zombie !== null) {
           expect(
             Math.hypot(zombie.x - world.hearse.x, zombie.z - world.hearse.z),
@@ -78,84 +74,274 @@ describe("spawnZombie", () => {
     }
   });
 
+  it("never spawns in a keep-out zone", () => {
+    const first = map.spawnPoints[0];
+    expect(first).toBeDefined();
+    const zone = { x: first?.x ?? 0, z: first?.z ?? 0, r: 3 };
+    const world = { ...worldWith(), keepOut: [zone] };
+    const random = createRandom(2);
+    let spawned = 0;
+    for (let i = 0; i < 200; i += 1) {
+      const zombie = spawnZombie(world, random, SETTINGS);
+      if (zombie !== null) {
+        spawned += 1;
+        expect(
+          Math.hypot(zombie.x - zone.x, zombie.z - zone.z),
+        ).toBeGreaterThan(zone.r);
+      }
+    }
+    expect(spawned).toBeGreaterThan(100);
+  });
+
   it("does not spawn when no point is free", () => {
-    // Put the hearse in the middle of all spawn points: use a huge keep-out by moving each point close.
-    const near = {
-      ...map,
-      spawnPoints: map.spawnPoints.map((p) => ({ x: p.x, z: p.z })),
-    };
-    const first = near.spawnPoints[0];
+    const first = map.spawnPoints[0];
     expect(first).toBeDefined();
     const world: ZombieWorld = {
-      map: { ...near, spawnPoints: first ? [first] : [] },
+      map: { ...map, spawnPoints: first ? [first] : [] },
       hearse: { x: (first?.x ?? 0) + 2, z: first?.z ?? 0 },
       zombies: [],
       nextId: 1,
     };
-    expect(spawnZombie(world, createRandom(1))).toBeNull();
+    expect(spawnZombie(world, createRandom(1), SETTINGS)).toBeNull();
   });
 
   it("does not spawn above the maximum number of walking zombies", () => {
-    const crowd = Array.from({ length: CONFIG.spawn.maxAlive }, (_, i) =>
+    const crowd = Array.from({ length: SETTINGS.maxAlive }, (_, i) =>
       walker(0, 0, i + 1),
     );
-    expect(spawnZombie(worldWith(crowd), createRandom(1))).toBeNull();
+    expect(spawnZombie(worldWith(crowd), createRandom(1), SETTINGS)).toBeNull();
   });
 
-  it("does not count popped or arrived zombies as alive", () => {
+  it("does not count popped zombies as alive", () => {
     const crowd: Zombie[] = Array.from(
-      { length: CONFIG.spawn.maxAlive },
+      { length: SETTINGS.maxAlive },
       (_, i) => ({ ...walker(0, 0, i + 1), state: "popped" as const }),
     );
-    expect(spawnZombie(worldWith(crowd), createRandom(1))).not.toBeNull();
+    expect(aliveCount(crowd)).toBe(0);
+    expect(
+      spawnZombie(worldWith(crowd), createRandom(1), SETTINGS),
+    ).not.toBeNull();
+  });
+
+  it("prefers a spawn point with no zombie on it", () => {
+    const [busy, ...rest] = map.spawnPoints;
+    expect(busy).toBeDefined();
+    const on = walker(busy?.x ?? 0, busy?.z ?? 0);
+    const random = createRandom(3);
+    for (let i = 0; i < 100; i += 1) {
+      const zombie = spawnZombie(worldWith([on]), random, SETTINGS);
+      expect(rest.some((p) => p.x === zombie?.x && p.z === zombie.z)).toBe(
+        true,
+      );
+    }
   });
 });
 
-describe("stepZombies", () => {
-  it("walks a zombie toward the chapel door at its speed", () => {
-    const start = walker(0, -10);
-    const { zombies, events } = stepZombies(worldWith([start]), 0.1);
-    const moved = zombies[0];
-    expect(events).toEqual([]);
-    expect(moved?.x).toBeCloseTo(0, 6);
-    expect(moved?.z).toBeCloseTo(-10 - CONFIG.spawn.baseSpeed * 0.1, 6);
-    // Heading 0 points to +z, heading PI to -z (same rule as the hearse).
-    expect(Math.abs(moved?.heading ?? 0)).toBeCloseTo(Math.PI, 6);
+describe("stepZombies: chase", () => {
+  it("walks a zombie within the chase radius toward the hearse", () => {
+    const hearse = { x: 10, z: -5 };
+    const start = walker(10 - 8, -5 - 6, 1);
+    const [moved] = stepZombies(
+      worldWith([start], hearse),
+      0.1,
+      createRandom(1),
+    );
+    expect(moved).toBeDefined();
+    const before = Math.hypot(hearse.x - start.x, hearse.z - start.z);
+    const after = Math.hypot(
+      hearse.x - (moved?.x ?? 0),
+      hearse.z - (moved?.z ?? 0),
+    );
+    expect(before).toBeLessThan(CONFIG.zombie.chaseRadius);
+    expect(after).toBeCloseTo(before - SETTINGS.speed * 0.1, 6);
+    // The heading points at the hearse.
+    expect(moved?.heading).toBeCloseTo(
+      Math.atan2(hearse.x - start.x, hearse.z - start.z),
+      6,
+    );
   });
 
+  it("chases a hearse that moves: the zombie follows it around", () => {
+    let zombies = [walker(0, 0)];
+    let hearse = { x: 10, z: 0 };
+    const rng = createRandom(1);
+    for (let i = 0; i < 60; i += 1) {
+      zombies = stepZombies(worldWith(zombies, hearse), 1 / 60, rng);
+    }
+    const afterEast = zombies[0];
+    expect(afterEast?.x ?? 0).toBeGreaterThan(0.9);
+    hearse = { x: afterEast?.x ?? 0, z: -12 };
+    for (let i = 0; i < 60; i += 1) {
+      zombies = stepZombies(worldWith(zombies, hearse), 1 / 60, rng);
+    }
+    expect(zombies[0]?.z ?? 0).toBeLessThan(-0.9);
+  });
+
+  it("does not walk to the chapel when the hearse is near the chapel but the zombie is not", () => {
+    // The zombie is far from the hearse, so it wanders: it must not head for the chapel door.
+    const door = { x: map.chapel.x, z: map.chapel.z + map.chapel.depth / 2 };
+    const hearse = { x: 0, z: map.hearseStart.z };
+    const start = walker(15, 25);
+    const rng = createRandom(5);
+    let zombies = [start];
+    let closer = 0;
+    let steps = 0;
+    for (let i = 0; i < 60 * 40; i += 1) {
+      zombies = stepZombies(worldWith(zombies, hearse), 1 / 60, rng);
+      steps += 1;
+      const z = zombies[0];
+      if (z !== undefined) {
+        // Every step count if the zombie moves nearer to the door than before.
+        const d = Math.hypot(z.x - door.x, z.z - door.z);
+        const d0 = Math.hypot(start.x - door.x, start.z - door.z);
+        if (d < d0 - 20) {
+          closer += 1;
+        }
+      }
+    }
+    expect(steps).toBe(60 * 40);
+    // A wanderer that was sent to the door would be 20 m nearer for most of the 40 s.
+    expect(closer).toBeLessThan(steps / 2);
+  });
+});
+
+describe("stepZombies: wander", () => {
+  const far = { x: 0, z: 1000 };
+
+  it("picks a wander point and walks toward it when the hearse is far", () => {
+    const start = walker(-14, -10);
+    const [moved] = stepZombies(worldWith([start], far), 0.1, createRandom(3));
+    expect(moved).toBeDefined();
+    expect(moved?.goalLeft).toBeGreaterThanOrEqual(
+      CONFIG.zombie.wanderSeconds.min - 0.1,
+    );
+    expect(moved?.goalLeft).toBeLessThanOrEqual(
+      CONFIG.zombie.wanderSeconds.max,
+    );
+    const goal = Math.hypot(
+      (moved?.goalX ?? 0) - start.x,
+      (moved?.goalZ ?? 0) - start.z,
+    );
+    expect(goal).toBeGreaterThan(0);
+    expect(
+      Math.hypot((moved?.x ?? 0) - start.x, (moved?.z ?? 0) - start.z),
+    ).toBeCloseTo(SETTINGS.speed * 0.1, 6);
+  });
+
+  it("keeps its wander point until the time is up, then picks a new one every 3 to 6 s", () => {
+    let zombies = [walker(-14, -10)];
+    const rng = createRandom(8);
+    const goals: string[] = [];
+    let last = "";
+    const picks: number[] = [];
+    for (let i = 0; i < 60 * 40; i += 1) {
+      zombies = stepZombies(worldWith(zombies, far), 1 / 60, rng);
+      const z = zombies[0];
+      const key = `${String(z?.goalX)}/${String(z?.goalZ)}`;
+      if (key !== last) {
+        goals.push(key);
+        picks.push(i / 60);
+        last = key;
+      }
+    }
+    expect(goals.length).toBeGreaterThanOrEqual(40 / 6 - 1);
+    // A point never lasts more than 6 s.
+    for (let i = 1; i < picks.length; i += 1) {
+      expect((picks[i] ?? 0) - (picks[i - 1] ?? 0)).toBeLessThanOrEqual(
+        CONFIG.zombie.wanderSeconds.max + 0.05,
+      );
+    }
+  });
+
+  it("stays inside the walls and out of obstacles while it wanders", () => {
+    const rng = createRandom(12);
+    let zombies = map.spawnPoints.map((p, i) => walker(p.x, p.z, i + 1));
+    for (let i = 0; i < 60 * 60; i += 1) {
+      zombies = stepZombies(worldWith(zombies, far), 1 / 60, rng);
+      if (i % 30 === 0) {
+        for (const z of zombies) {
+          expect(z.x).toBeGreaterThan(map.bounds.minX);
+          expect(z.x).toBeLessThan(map.bounds.maxX);
+          expect(z.z).toBeGreaterThan(map.bounds.minZ);
+          expect(z.z).toBeLessThan(map.bounds.maxZ);
+          for (const shape of map.obstacles) {
+            expect(
+              pushOut({ x: z.x, z: z.z, r: CONFIG.zombie.radius }, shape),
+            ).toBeNull();
+          }
+        }
+      }
+    }
+    // They really walk around: they do not all stand still.
+    const moved = zombies.filter(
+      (z, i) =>
+        Math.hypot(
+          z.x - (map.spawnPoints[i]?.x ?? 0),
+          z.z - (map.spawnPoints[i]?.z ?? 0),
+        ) > 2,
+    );
+    expect(moved.length).toBeGreaterThan(zombies.length / 2);
+  });
+
+  it("changes from wander to chase when the hearse comes within the radius", () => {
+    const start = walker(0, 0);
+    const edge = CONFIG.zombie.chaseRadius;
+    const outside = { x: edge + 1, z: 0 };
+    const [wandering] = stepZombies(
+      worldWith([start], outside),
+      0.1,
+      createRandom(2),
+    );
+    expect(wandering?.goalLeft).toBeGreaterThan(0);
+    const inside = { x: edge - 1, z: 0 };
+    const [chasing] = stepZombies(
+      worldWith([start], inside),
+      0.1,
+      createRandom(2),
+    );
+    expect(chasing?.heading).toBeCloseTo(Math.PI / 2, 6);
+    expect(chasing?.goalLeft).toBeLessThanOrEqual(0);
+  });
+});
+
+describe("stepZombies: basics", () => {
   it("limits a long step", () => {
-    const { zombies } = stepZombies(worldWith([walker(0, -10)]), 100);
-    const moved = zombies[0];
-    expect(-10 - (moved?.z ?? 0)).toBeCloseTo(
-      CONFIG.spawn.baseSpeed * CONFIG.zombie.maxStepSeconds,
+    const hearse = { x: 0, z: 0 };
+    const [moved] = stepZombies(
+      worldWith([walker(0, 5)], hearse),
+      100,
+      createRandom(1),
+    );
+    expect(5 - (moved?.z ?? 0)).toBeCloseTo(
+      SETTINGS.speed * CONFIG.zombie.maxStepSeconds,
       6,
     );
   });
 
   it("ignores a negative step", () => {
-    const { zombies } = stepZombies(worldWith([walker(0, -10)]), -1);
-    expect(zombies[0]?.z).toBe(-10);
-  });
-
-  it("marks a zombie within 1.5 m of the door as arrived and sends one event", () => {
-    const door = chapelDoor(map);
-    const arriving = walker(
-      door.x,
-      door.z + CONFIG.zombie.arriveDistance - 0.01,
-      7,
+    const hearse = { x: 0, z: 0 };
+    const [moved] = stepZombies(
+      worldWith([walker(0, 5)], hearse),
+      -1,
+      createRandom(1),
     );
-    const first = stepZombies(worldWith([arriving]), 0.1);
-    expect(first.zombies[0]?.state).toBe("arrived");
-    expect(first.events).toEqual([{ type: "zombieArrived", id: 7 }]);
-    // The next step removes the arrived zombie and sends no second event.
-    const second = stepZombies(worldWith(first.zombies), 0.1);
-    expect(second.zombies).toEqual([]);
-    expect(second.events).toEqual([]);
+    expect(moved?.z).toBe(5);
   });
 
-  it("does not move popped zombies and removes them on the next step", () => {
+  it("has no arrived state: a zombie at the chapel door keeps walking", () => {
+    const door = { x: map.chapel.x, z: map.chapel.z + map.chapel.depth / 2 };
+    const zombies = stepZombies(
+      worldWith([walker(door.x, door.z + 1)], { x: 0, z: 1000 }),
+      0.1,
+      createRandom(1),
+    );
+    expect(zombies).toHaveLength(1);
+    expect(zombies[0]?.state).toBe("walking");
+  });
+
+  it("removes popped zombies on the next step", () => {
     const popped: Zombie = { ...walker(0, -10), state: "popped" };
-    expect(stepZombies(worldWith([popped]), 1).zombies).toEqual([]);
+    expect(stepZombies(worldWith([popped]), 1, createRandom(1))).toEqual([]);
   });
 
   it("steps around a grave that is in the way", () => {
@@ -164,17 +350,17 @@ describe("stepZombies", () => {
     if (grave?.kind !== "circle") {
       return;
     }
-    // Stand just south of the grave. The direct way to the door goes through the grave.
-    const door = chapelDoor(map);
-    const away = Math.hypot(door.x - grave.x, door.z - grave.z);
-    const dx = (door.x - grave.x) / away;
-    const dz = (door.z - grave.z) / away;
+    // The hearse is behind the grave, so the straight way goes through the grave.
+    const hearse = { x: grave.x, z: grave.z - 5 };
     const zombie = walker(
-      grave.x - dx * (grave.r + CONFIG.zombie.radius + 0.05),
-      grave.z - dz * (grave.r + CONFIG.zombie.radius + 0.05),
+      grave.x,
+      grave.z + grave.r + CONFIG.zombie.radius + 0.05,
     );
-    const { zombies } = stepZombies(worldWith([zombie]), 0.1);
-    const moved = zombies[0];
+    const [moved] = stepZombies(
+      worldWith([zombie], hearse),
+      0.1,
+      createRandom(1),
+    );
     expect(moved).toBeDefined();
     expect(moved?.x !== zombie.x || moved.z !== zombie.z).toBe(true);
     for (const obstacle of map.obstacles) {
@@ -196,46 +382,12 @@ describe("stepZombies", () => {
     };
     const world: ZombieWorld = {
       map: blocked,
-      hearse: { x: 0, z: 0 },
+      hearse: { x: 5, z: 5 },
       zombies: [walker(0, 0)],
       nextId: 2,
     };
-    const { zombies } = stepZombies(world, 0.1);
-    expect(zombies[0]?.x).toBe(0);
-    expect(zombies[0]?.z).toBe(0);
+    const [moved] = stepZombies(world, 0.1, createRandom(1));
+    expect(moved?.x).toBe(0);
+    expect(moved?.z).toBe(0);
   });
-
-  it("brings a zombie from every spawn point to the chapel", () => {
-    const worst: number[] = [];
-    for (const [index, point] of map.spawnPoints.entries()) {
-      let zombies: Zombie[] = [walker(point.x, point.z, index + 1)];
-      let arrived = false;
-      let steps = 0;
-      while (!arrived && steps < 60 * 150) {
-        const result = stepZombies(worldWith(zombies), 1 / 60);
-        zombies = result.zombies;
-        arrived = result.events.length > 0;
-        steps += 1;
-        const zombie = zombies[0];
-        if (zombie !== undefined && steps % 20 === 0) {
-          expect(
-            map.obstacles.every(
-              (shape) =>
-                pushOut(
-                  { x: zombie.x, z: zombie.z, r: CONFIG.zombie.radius },
-                  shape,
-                ) === null,
-            ),
-          ).toBe(true);
-        }
-      }
-      expect(arrived, `spawn point ${String(index)}`).toBe(true);
-      expect(zombies[0] ? distanceToDoor(zombies[0]) : 0).toBeLessThanOrEqual(
-        CONFIG.zombie.arriveDistance,
-      );
-      worst.push(steps / 60);
-    }
-    // The longest way is below 80 s at 0.9 m/s.
-    expect(Math.max(...worst)).toBeLessThan(80);
-  }, 30_000);
 });

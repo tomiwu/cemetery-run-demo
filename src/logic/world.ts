@@ -12,6 +12,7 @@ import {
 } from "./graves";
 import {
   createDelivery,
+  pickupZone,
   stepDelivery,
   type DeliveryEvent,
   type DeliveryState,
@@ -26,16 +27,24 @@ import {
   type RoundEndedEvent,
   type RoundState,
 } from "./round";
+import { waveAt, waveParams } from "./waves";
 import {
+  aliveCount,
   blocked,
   spawnZombie,
   stepZombies,
+  type KeepOut,
   type Zombie,
-  type ZombieArrivedEvent,
 } from "./zombies";
 
+/** A new wave started. Wave 0 sends no event. */
+export interface WaveStartedEvent {
+  type: "waveStarted";
+  wave: number;
+}
+
 export type WorldEvent =
-  | ZombieArrivedEvent
+  | WaveStartedEvent
   | ZombieHitEvent
   | BumpEvent
   | GraveBrokenEvent
@@ -69,22 +78,79 @@ export interface World {
   events: WorldEvent[];
 }
 
+/** The places where no zombie spawns: the pickup zone and the zone of the dug grave. */
+export function keepOutZones(
+  map: CemeteryMap,
+  graves: readonly Grave[],
+  delivery: DeliveryState,
+): KeepOut[] {
+  const pickup = pickupZone(map);
+  const zones: KeepOut[] = [
+    { x: pickup.x, z: pickup.z, r: CONFIG.delivery.pickupRadius },
+  ];
+  const target = graves.find((grave) => grave.id === delivery.targetGraveId);
+  if (target !== undefined) {
+    zones.push({ x: target.x, z: target.z, r: CONFIG.delivery.graveRadius });
+  }
+  return zones;
+}
+
+/**
+ * Spawn zombies until `minAlive` walk (PRD section 3: always many zombies). It stops early when
+ * no spawn point is free.
+ */
+function fillToMinimum(
+  world: Pick<World, "map" | "graves" | "delivery" | "nextId">,
+  hearse: HearseState,
+  zombies: Zombie[],
+  wave: number,
+  rng: () => number,
+): { zombies: Zombie[]; nextId: number } {
+  const params = waveParams(wave);
+  const keepOut = keepOutZones(world.map, world.graves, world.delivery);
+  let list = zombies;
+  let nextId = world.nextId;
+  while (aliveCount(list) < params.minAlive) {
+    const spawned = spawnZombie(
+      { map: world.map, hearse, zombies: list, nextId, keepOut },
+      rng,
+      params,
+    );
+    if (spawned === null) {
+      break;
+    }
+    list = [...list, spawned];
+    nextId += 1;
+  }
+  return { zombies: list, nextId };
+}
+
 export function createWorld(map: CemeteryMap, rng: () => number): World {
   const graves = createGraves(map);
+  const delivery = createDelivery(map, graves, rng);
+  const hearse = initialHearse(
+    map.hearseStart.x,
+    map.hearseStart.z,
+    map.hearseStart.heading,
+  );
+  // The round starts with the horde already between the graves.
+  const horde = fillToMinimum(
+    { map, graves, delivery, nextId: 1 },
+    hearse,
+    [],
+    0,
+    rng,
+  );
   return {
     map,
-    hearse: initialHearse(
-      map.hearseStart.x,
-      map.hearseStart.z,
-      map.hearseStart.heading,
-    ),
+    hearse,
     graves,
-    delivery: createDelivery(map, graves, rng),
+    delivery,
     round: createRound(),
-    zombies: [],
+    zombies: horde.zombies,
     time: 0,
-    spawnTimer: CONFIG.spawn.baseInterval,
-    nextId: 1,
+    spawnTimer: waveParams(0).spawnInterval,
+    nextId: horde.nextId,
     popped: 0,
     score: 0,
     events: [],
@@ -118,20 +184,34 @@ export function stepWorld(
       event.type === "graveBroken" ? [event.id] : [],
     ),
   );
-  const moved = stepZombies({ ...world, graves, hearse: driven }, dt);
-  const hits = resolveHits(driven, moved.zombies, (x, z) =>
+  const moved = stepZombies({ ...world, graves, hearse: driven }, dt, rng);
+  const hits = resolveHits(driven, moved, (x, z) =>
     blocked(world.map, x, z, graves),
   );
   const hearse = hits.hearse;
+  const time = world.time + dt;
+  const wave = waveAt(time);
+  const params = waveParams(wave);
   let zombies = hits.zombies;
   let nextId = world.nextId;
   let spawnTimer = world.spawnTimer - dt;
   if (spawnTimer <= 0) {
-    const spawned = spawnZombie({ ...world, hearse, zombies }, rng);
+    const spawned = spawnZombie(
+      {
+        ...world,
+        graves,
+        hearse,
+        zombies,
+        nextId,
+        keepOut: keepOutZones(world.map, graves, world.delivery),
+      },
+      rng,
+      params,
+    );
     if (spawned !== null) {
       zombies = [...zombies, spawned];
       nextId += 1;
-      spawnTimer += CONFIG.spawn.baseInterval;
+      spawnTimer += params.spawnInterval;
     } else {
       // Try again at the next step. Do not save up spawns.
       spawnTimer = 0;
@@ -149,6 +229,16 @@ export function stepWorld(
   const popped = world.popped + hits.events.length;
   const score =
     world.score + hits.scoreAdded + deliveredNow * CONFIG.delivery.points;
+  // The delivery may have changed: the keep-out zones use the new state.
+  const horde = fillToMinimum(
+    { map: world.map, graves, delivery: delivered.state, nextId },
+    hearse,
+    zombies,
+    wave,
+    rng,
+  );
+  zombies = horde.zombies;
+  nextId = horde.nextId;
   const clock = stepRound(world.round, dt, {
     deliveries: delivered.state.deliveries,
     popped,
@@ -161,14 +251,16 @@ export function stepWorld(
     delivery: delivered.state,
     round: clock.round,
     zombies,
-    time: world.time + dt,
+    time,
     spawnTimer,
     nextId,
     popped,
     score,
     events: [
+      ...(wave > waveAt(world.time)
+        ? [{ type: "waveStarted" as const, wave }]
+        : []),
       ...resolved.events,
-      ...moved.events,
       ...hits.events,
       ...delivered.events,
       ...clock.events,

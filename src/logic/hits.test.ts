@@ -12,6 +12,9 @@ function zombie(x: number, z: number, id = 1): Zombie {
     speed: 0.9,
     state: "walking",
     side: 0,
+    goalX: x,
+    goalZ: z,
+    goalLeft: 0,
   };
 }
 

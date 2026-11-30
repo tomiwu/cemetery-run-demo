@@ -17,8 +17,7 @@ import {
 } from "three";
 import { CONFIG } from "../config";
 import { dwellShare, pickupZone, type DeliveryState } from "../logic/delivery";
-import type { CemeteryMap } from "../logic/map";
-import { chapelDoor } from "../logic/zombies";
+import { chapelDoor, type CemeteryMap } from "../logic/map";
 import { GeometryBatch } from "./geometry";
 import { patches } from "./glow";
 import { PALETTE } from "./palette";

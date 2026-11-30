@@ -347,3 +347,45 @@ body {
   outline: 3px solid var(--color-text);
   outline-offset: 3px;
 }
+
+/* HUD: the wave banner below the score. It shows for `CONFIG.waves.bannerSeconds` (set in code). */
+.hud-wave {
+  position: absolute;
+  top: calc(30% + env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-title);
+  font-size: clamp(2rem, 9vw, 3.4rem);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--color-text);
+  text-shadow:
+    0 2px 8px rgb(22 21 19 / 0.9),
+    0 0 22px rgb(22 21 19 / 0.7);
+  opacity: 0;
+}
+
+.hud-wave.show {
+  animation-name: wave-banner;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+
+@keyframes wave-banner {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

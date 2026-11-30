@@ -21,7 +21,7 @@ import { zombiePose } from "./zombieLook";
 /**
  * Draws the zombies (`src/logic/zombies.ts`): cartoon low-poly figures, green-grey skin, torn grey
  * and brown clothes, arms forward, a slow shambling walk. Each body part is one InstancedMesh with
- * `CONFIG.spawn.maxAlive` instances, so the whole crowd is a few draw calls. During play nothing is
+ * `CONFIG.waves.maxAliveCap` instances, so the whole crowd is a few draw calls. During play nothing is
  * created or destroyed: an instance that is not in use is scaled to zero.
  */
 
@@ -191,7 +191,7 @@ function headGeometry(): BufferGeometry {
 export function createZombieLayer(): ZombieLayer {
   const group = new Group();
   group.name = "zombies";
-  const count = CONFIG.spawn.maxAlive;
+  const count = CONFIG.waves.maxAliveCap;
   const scale = CONFIG.zombie.height / MODEL_HEIGHT;
 
   const make = (geometry: BufferGeometry, name: string): InstancedMesh => {

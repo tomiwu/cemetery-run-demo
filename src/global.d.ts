@@ -46,7 +46,7 @@ interface Window {
       z: number;
       heading: number;
       speed: number;
-      state: "walking" | "popped" | "arrived";
+      state: "walking" | "popped";
     }[];
     /** The score: 5 for each delivery and 1 for each zombie popped. */
     score: () => number;

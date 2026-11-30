@@ -1,3 +1,4 @@
+import { CONFIG } from "../config";
 import type { RoundResult } from "../logic/round";
 import type { SessionEvent, SessionState } from "../logic/session";
 import { STRINGS } from "../strings";
@@ -17,6 +18,8 @@ export interface Screens {
   setCoffin: (coffin: "atChapel" | "inHearse") => void;
   /** Show the edge arrow for the goal. Null hides it (the goal is on the screen). */
   setGoal: (goal: Goal, arrow: EdgeArrow | null) => void;
+  /** Show the banner "Wave N" for a wave (0 is the first wave). It goes away by itself. */
+  showWave: (wave: number) => void;
   /** The result that the end screen shows. Call it before `show("ended")`. */
   setResult: (result: RoundResult) => void;
 }
@@ -125,7 +128,10 @@ export function createScreens(
   const scoreText = element("p", "hud-score");
   const coffin = element("div", "hud-coffin");
   coffin.append(coffinIcon());
-  hud.append(timeText, scoreText, coffin);
+  const waveText = element("p", "hud-wave");
+  waveText.setAttribute("role", "status");
+  waveText.style.animationDuration = `${String(CONFIG.waves.bannerSeconds)}s`;
+  hud.append(timeText, scoreText, coffin, waveText);
   const edge = element("div", "edge-arrow");
   edge.hidden = true;
   edge.append(arrowIcon());
@@ -161,6 +167,13 @@ export function createScreens(
       edge.style.transform = `translate(${arrow.x.toFixed(1)}px, ${arrow.y.toFixed(1)}px) rotate(${arrow.angle.toFixed(3)}rad)`;
     }
   }
+  function showWave(wave: number): void {
+    waveText.textContent = STRINGS.wave(wave + 1);
+    // Start the CSS animation again, also when the banner still shows.
+    waveText.classList.remove("show");
+    waveText.getBoundingClientRect();
+    waveText.classList.add("show");
+  }
   let shownScore = -1;
   function setScore(score: number): void {
     if (score !== shownScore) {
@@ -175,12 +188,14 @@ export function createScreens(
     setTimeLeft,
     setCoffin,
     setGoal,
+    showWave,
     setResult(value) {
       result = value;
     },
     show(state) {
       root.replaceChildren();
       if (state === "playing") {
+        waveText.classList.remove("show");
         root.append(hud);
       }
       if (state === "ended") {

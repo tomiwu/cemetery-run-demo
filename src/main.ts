@@ -8,7 +8,7 @@ import { introProgress } from "./logic/intro";
 import { buildMap } from "./logic/map";
 import { createRandom } from "./logic/random";
 import { initialState, next, type SessionEvent } from "./logic/session";
-import { chapelDoor } from "./logic/zombies";
+import { waveParams } from "./logic/waves";
 import { createWorld, stepWorld, type World } from "./logic/world";
 import { createGameScene } from "./render/game";
 import { createIntroScene } from "./render/intro";
@@ -198,7 +198,6 @@ if (query.get("test") === "1") {
     score: () => world.score,
     placeZombieAhead: () => {
       const { x, z, heading } = world.hearse;
-      const door = chapelDoor(map);
       const ahead = {
         x: x + Math.sin(heading) * 4,
         z: z + Math.cos(heading) * 4,
@@ -210,10 +209,14 @@ if (query.get("test") === "1") {
           {
             id: world.nextId,
             ...ahead,
-            heading: Math.atan2(door.x - ahead.x, door.z - ahead.z),
-            speed: CONFIG.spawn.baseSpeed,
+            // It faces the hearse.
+            heading: heading + Math.PI,
+            speed: waveParams(0).speed,
             state: "walking",
             side: 0,
+            goalX: ahead.x,
+            goalZ: ahead.z,
+            goalLeft: 0,
           },
         ],
         nextId: world.nextId + 1,
@@ -307,6 +310,8 @@ function showEvents(current: World): void {
       shake(CONFIG.graveHit.shake.amplitude, CONFIG.graveHit.shake.seconds);
     } else if (event.type === "coffinDelivered") {
       game.delivered(event.graveId);
+    } else if (event.type === "waveStarted") {
+      screens.showWave(event.wave);
     } else if (event.type === "roundEnded") {
       screens.setResult(event.result);
       send("timeUp");
