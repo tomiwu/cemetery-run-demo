@@ -74,9 +74,6 @@ export function createDelivery(
 
 /** How full the zone ring is, 0..1: the dwell time against the time that the goal needs. */
 export function dwellShare(state: DeliveryState): number {
-  if (state.targetGraveId === null && state.coffin === "inHearse") {
-    return 0;
-  }
   const needed =
     state.coffin === "atChapel"
       ? CONFIG.delivery.pickupSeconds

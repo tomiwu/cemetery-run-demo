@@ -41,11 +41,7 @@ export function stepRound(
   if (timeLeft > 0) {
     return { round: { ...round, timeLeft }, events: [] };
   }
-  const result = {
-    deliveries: tally.deliveries,
-    popped: tally.popped,
-    score: tally.score,
-  };
+  const result = { ...tally };
   return {
     round: { timeLeft: 0, phase: "ended", result },
     events: [{ type: "roundEnded", result }],

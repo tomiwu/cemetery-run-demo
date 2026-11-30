@@ -51,9 +51,9 @@ let rng = createRandom(CONFIG.spawn.seed);
 let world: World = createWorld(map, rng);
 let previousHearse: HearseState = world.hearse;
 let accumulator = 0;
-/** The last bump event and the number of bumps (test hook). */
 /** Test hook: the real-time logic stands still, so that a test sets the state with `advance`. */
 let logicHeld = false;
+/** The last bump event and the number of bumps (test hook). */
 let lastBump: { x: number; z: number; impact: number; count: number } | null =
   null;
 let bumpCount = 0;
