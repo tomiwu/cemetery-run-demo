@@ -216,7 +216,7 @@ export function stepWorld(
         event.type === "bump" ? [event.impact] : [],
       ),
       nextId: world.nextId,
-      zombieSpeed: waveParams(wave).speed,
+      zombieSpeed: params.speed,
       isBlocked: (x, z) => blocked(world.map, x, z, graves),
     },
     dt,
