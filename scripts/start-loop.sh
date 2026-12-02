@@ -5,7 +5,7 @@
 #   status /tmp/cemetery-run-demo-loop.status.json (phase, lastOutputAt)
 #   log    <repo>/.sandcastle/logs/loop.log (appended; agent logs are in the same folder)
 # Image: localhost/sandcastle:cemetery-run-demo. After a reboot, this script checks that
-# the image can run (inspect + a short podman run). If the store is damaged, it rebuilds
+# the image can run (inspect + a short run that finds the claude binary). If the store is damaged, it rebuilds
 # only our image in our store.
 #
 # Secrets (directory /workspace/cemetery-run-demo-secrets, mode 700, never in git):
@@ -43,7 +43,15 @@ if [ "$PODMAN_STORE" != "shared" ]; then
 # cgroupfs does not use systemd (2026-12-02).
 export XDG_RUNTIME_DIR=/tmp/${NAME}-podman/xdg
 mkdir -p "\$XDG_RUNTIME_DIR/libpod/tmp" && chmod 700 "\$XDG_RUNTIME_DIR"
-exec /usr/bin/podman --cgroup-manager=cgroupfs --root "$PODMAN_STORE/graph" --runroot /tmp/${NAME}-podman/run --tmpdir /tmp/${NAME}-podman/tmp "\$@"
+# A damaged store can drop empty dirs such as /tmp. Give every run a writable /tmp.
+case "\$1" in
+  run|create)
+    exec /usr/bin/podman --cgroup-manager=cgroupfs --root "$PODMAN_STORE/graph" --runroot /tmp/${NAME}-podman/run --tmpdir /tmp/${NAME}-podman/tmp "\$1" --tmpfs /tmp:rw,mode=1777 "\${@:2}"
+    ;;
+  *)
+    exec /usr/bin/podman --cgroup-manager=cgroupfs --root "$PODMAN_STORE/graph" --runroot /tmp/${NAME}-podman/run --tmpdir /tmp/${NAME}-podman/tmp "\$@"
+    ;;
+esac
 EOF
   chmod 755 "$PODMAN_STORE/bin/podman"
   export PATH="$PODMAN_STORE/bin:$PATH"
@@ -59,21 +67,23 @@ if [ "$PODMAN_STORE" != "shared" ] && [ -d "$PODMAN_STORE/graph/overlay" ]; then
 fi
 image_runnable() {
   podman image inspect "$IMAGE" >/dev/null 2>&1 &&
-    podman run --rm --entrypoint true "$IMAGE" >/dev/null 2>&1
+    podman run --rm --entrypoint sh "$IMAGE" -c "command -v claude" >/dev/null 2>&1
 }
 rebuild_our_image() {
   free_gb=$(df -BG --output=avail "$DIR" | tail -1 | tr -dc '0-9')
   [ "${free_gb:-0}" -ge 6 ] || { echo "image rebuild needed: $IMAGE and only ${free_gb} GB free" >&2; exit 1; }
   echo "image damaged or missing: rebuild $IMAGE in our store only (${free_gb} GB free)"
   # Only our store: the wrapper on PATH sets --root to $PODMAN_STORE/graph.
+  # Reset the graph so a later pull does not reuse damaged layers (empty dirs
+  # such as /tmp can go missing, and rmi of the tag is not enough).
   podman rm -af >/dev/null 2>&1 || true
-  podman rmi -f "$IMAGE" >/dev/null 2>&1 || true
-  if [ "$PODMAN_STORE" != "shared" ] && podman image inspect "$IMAGE" >/dev/null 2>&1; then
-    # rmi could not drop a broken tag. Reset only our graph (keep bin/ and storage.conf).
+  if [ "$PODMAN_STORE" != "shared" ]; then
     rm -rf "$PODMAN_STORE/graph"
     mkdir -p "$PODMAN_STORE/graph"
+  else
+    podman rmi -f "$IMAGE" >/dev/null 2>&1 || true
   fi
-  podman build -t "$IMAGE" -f .sandcastle/Containerfile .sandcastle >> .sandcastle/logs/image-build.log 2>&1 \
+  podman build --tmpfs /tmp:rw,mode=1777 -t "$IMAGE" -f .sandcastle/Containerfile .sandcastle >> .sandcastle/logs/image-build.log 2>&1 \
     || { echo "image build failed: see .sandcastle/logs/image-build.log" >&2; exit 1; }
 }
 if ! image_runnable; then
