@@ -264,7 +264,8 @@ if (query.get("test") === "1") {
     quality: () => quality.level(),
     simulateFps: (fps) => {
       simulatedFps = fps;
-      lastSampleTime = null;
+      // Count the time from now: a slow frame must not delay the first sample.
+      lastSampleTime = performance.now();
       quality.reset();
     },
     score: () => world.score,
