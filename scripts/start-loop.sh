@@ -83,7 +83,7 @@ rebuild_our_image() {
   else
     podman rmi -f "$IMAGE" >/dev/null 2>&1 || true
   fi
-  podman build --tmpfs /tmp:rw,mode=1777 -t "$IMAGE" -f .sandcastle/Containerfile .sandcastle >> .sandcastle/logs/image-build.log 2>&1 \
+  podman build -t "$IMAGE" -f .sandcastle/Containerfile .sandcastle >> .sandcastle/logs/image-build.log 2>&1 \
     || { echo "image build failed: see .sandcastle/logs/image-build.log" >&2; exit 1; }
 }
 if ! image_runnable; then
