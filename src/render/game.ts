@@ -9,6 +9,7 @@ import {
   PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
+  PointLight,
   Scene,
   Vector3,
   type WebGLRenderer,
@@ -38,6 +39,7 @@ import { createFader } from "./occlusion";
 import { createZombieLayer } from "./zombies";
 import type { Zombie } from "../logic/zombies";
 import { PALETTE } from "./palette";
+import type { QualityTargets } from "./quality";
 
 /** Dusk colours (VISUAL_REFERENCE.md): grass ground, amber glow low in the sky, blue-grey high. */
 const GROUND_COLOR = PALETTE.grassOlive;
@@ -59,6 +61,8 @@ const MOON_OFFSET = new Vector3(-14, 26, 10);
 export interface GameScene {
   scene: Scene;
   camera: PerspectiveCamera;
+  /** The lights, the fog and the shadows that an auto-quality level changes. */
+  quality: QualityTargets;
   /** Resolves when the models are in the scene. */
   loaded: Promise<void>;
   /** Put the hearse and the light where the state says, and move the camera. */
@@ -94,7 +98,8 @@ export function createGameScene(
 
   const scene = new Scene();
   scene.background = new Color(FOG_COLOR);
-  scene.fog = new Fog(FOG_COLOR, 38, 130);
+  const fog = new Fog(FOG_COLOR, CONFIG.quality.levels.high.fogNear, 130);
+  scene.fog = fog;
   const camera = new PerspectiveCamera(CONFIG.camera.fov, 1, 0.5, 300);
 
   // Dusk sky: amber at the horizon, mauve, then blue-grey.
@@ -361,9 +366,21 @@ export function createGameScene(
 
   snap({ ...map.hearseStart, speed: 0 });
   const loaded = zombieLayer.loaded;
+  // The real point lights, the ones near the chapel first: a low level keeps only these.
+  const pointLights: PointLight[] = [];
+  scene.traverse((object) => {
+    if (object instanceof PointLight) {
+      pointLights.push(object);
+    }
+  });
+  const chapelPlace = new Vector3(map.chapel.x, 0, map.chapel.z);
+  const distance = (light: PointLight): number =>
+    light.getWorldPosition(new Vector3()).distanceTo(chapelPlace);
+  pointLights.sort((a, b) => distance(a) - distance(b));
   return {
     scene,
     camera,
+    quality: { scene, moon, fog, pointLights },
     loaded,
     update,
     delivered: deliveryLayer.delivered,

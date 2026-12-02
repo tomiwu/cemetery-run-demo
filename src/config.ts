@@ -260,4 +260,44 @@ export const CONFIG = {
     /** Extra distance in metres around a prop that counts as in the way. */
     occlusionMargin: 0.6,
   },
+  /** Auto-quality (PRD D14, issue 11). Times are in seconds, fps in frames per second. */
+  quality: {
+    /** The first level is `medium` when the device reports this many cores or fewer. */
+    lowCoreCount: 4,
+    /** The frame times of this many seconds make the average fps. */
+    windowSeconds: 2,
+    /** Go down one level when the average fps stays below this for `windowSeconds`. */
+    downFps: 50,
+    /** Go up one level when the average fps stays above this for `upSeconds`. */
+    upFps: 58,
+    upSeconds: 8,
+    /** At most one change in this time. */
+    minChangeSeconds: 3,
+    /** After this many drops in one session, the level never goes up again. */
+    maxDropsBeforeLock: 2,
+    /** The settings of each level. */
+    levels: {
+      high: {
+        pixelRatioCap: 2,
+        shadowMapSize: 1024,
+        shadowType: "pcf",
+        fogNear: 38,
+        maxPointLights: 8,
+      },
+      medium: {
+        pixelRatioCap: 1.5,
+        shadowMapSize: 512,
+        shadowType: "pcf",
+        fogNear: 38,
+        maxPointLights: 8,
+      },
+      low: {
+        pixelRatioCap: 1,
+        shadowMapSize: 0,
+        shadowType: "off",
+        fogNear: 24,
+        maxPointLights: 2,
+      },
+    },
+  },
 } as const;

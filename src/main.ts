@@ -5,6 +5,7 @@ import { blendHearse, type HearseState } from "./logic/hearse";
 import { pickupZone } from "./logic/delivery";
 import { createInput } from "./logic/input";
 import { introProgress } from "./logic/intro";
+import { createQualityController, firstLevel } from "./logic/quality";
 import { buildMap } from "./logic/map";
 import { createRandom } from "./logic/random";
 import { initialState, next, type SessionEvent } from "./logic/session";
@@ -12,6 +13,8 @@ import { waveParams } from "./logic/waves";
 import { createWorld, stepWorld, type World } from "./logic/world";
 import { createGameScene } from "./render/game";
 import { createIntroScene } from "./render/intro";
+import { createQualityApplier } from "./render/quality";
+import { createDebugOverlay } from "./ui/debugOverlay";
 import { createJoystick } from "./ui/joystick";
 import { edgeArrow } from "./ui/edgeArrow";
 import { createScreens, type Goal } from "./ui/screens";
@@ -30,11 +33,20 @@ const renderer = new WebGLRenderer({ canvas, antialias: true });
 // `?test=1` draws at pixel ratio 1: software WebGL in CI is too slow at a higher ratio.
 const testMode =
   new URLSearchParams(window.location.search).get("test") === "1";
-renderer.setPixelRatio(testMode ? 1 : Math.min(window.devicePixelRatio, 2));
 
 const intro = createIntroScene();
 const map = buildMap(CONFIG.map);
 const game = createGameScene(renderer, map);
+// Auto-quality (PRD D14): the pixel ratio, the shadows and the lights follow the frame rate.
+const quality = createQualityController(
+  firstLevel(navigator.hardwareConcurrency),
+);
+const qualityApplier = createQualityApplier(
+  renderer,
+  game.quality,
+  testMode ? 1 : window.devicePixelRatio,
+);
+qualityApplier.apply(quality.level());
 let gameLoaded = false;
 game.loaded
   .then(() => {
@@ -111,16 +123,69 @@ intro.loaded
 
 const query = new URLSearchParams(window.location.search);
 const debug = query.get("debug") === "1";
-/** Draw calls of the last frame (shadow passes included). */
+/** Draw calls and triangles of the last frame (shadow passes included). */
 let lastDrawCalls = 0;
-let debugFrames = 0;
+let lastTriangles = 0;
+let drawnFrames = 0;
+const overlay = debug ? createDebugOverlay(document.body) : null;
+/** Test hook: the frame rate that the quality sampler sees, or null for the real one. */
+let simulatedFps: number | null = null;
+let lastSampleTime: number | null = null;
+/** The frame rate that the debug overlay shows: frames counted over about 0.5 s. */
+let shownFps = 0;
+let fpsFrames = 0;
+let fpsSince: number | null = null;
 
-function draw(target: Scene, camera: Camera): void {
+function draw(target: Scene, camera: Camera, nowSeconds: number): void {
   renderer.render(target, camera);
   lastDrawCalls = renderer.info.render.calls;
-  debugFrames += 1;
-  if (debug && debugFrames % 120 === 0) {
-    console.info(`draw calls: ${String(lastDrawCalls)}`);
+  lastTriangles = renderer.info.render.triangles;
+  drawnFrames += 1;
+  fpsFrames += 1;
+  fpsSince ??= nowSeconds;
+  if (nowSeconds - fpsSince >= 0.5) {
+    shownFps = fpsFrames / (nowSeconds - fpsSince);
+    fpsFrames = 0;
+    fpsSince = nowSeconds;
+  }
+  overlay?.update(
+    {
+      fps: shownFps,
+      level: quality.level(),
+      drawCalls: lastDrawCalls,
+      triangles: lastTriangles,
+    },
+    nowSeconds,
+  );
+}
+
+/** Give the frame time to the auto-quality sampler. A new level shows from the next frame. */
+function sampleQuality(time: number): void {
+  const now = time / 1000;
+  const previous = lastSampleTime;
+  lastSampleTime = now;
+  if (previous === null) {
+    return;
+  }
+  const elapsed = now - previous;
+  let changed = false;
+  if (simulatedFps !== null) {
+    // The sampler sees frames of 1 / fps over the real time that passed.
+    const span = Math.max(elapsed, 0);
+    const count = Math.max(1, Math.round(span * simulatedFps));
+    for (let i = 1; i <= count; i += 1) {
+      const change = quality.sample(
+        1 / simulatedFps,
+        previous + (span * i) / count,
+      );
+      changed ||= change !== null;
+    }
+  } else if (!testMode) {
+    // Tests run in software WebGL, which is slow: they use `simulateFps` only.
+    changed = quality.sample(elapsed, now) !== null;
+  }
+  if (changed) {
+    qualityApplier.apply(quality.level());
   }
 }
 
@@ -195,6 +260,30 @@ if (query.get("test") === "1") {
     zombies: () => world.zombies.map((zombie) => ({ ...zombie })),
     gameLoaded: () => gameLoaded,
     drawCalls: () => lastDrawCalls,
+    triangles: () => lastTriangles,
+    frames: () => drawnFrames,
+    quality: () => quality.level(),
+    simulateFps: (fps) => {
+      simulatedFps = fps;
+      // Count the time from now: a slow frame must not delay the first sample.
+      lastSampleTime = performance.now() / 1000;
+      quality.reset();
+      if (fps !== null && fps > 0) {
+        // Slow software WebGL can delay frames: fill the window now, so the first
+        // decision does not wait for a late frame.
+        const count = Math.max(
+          1,
+          Math.ceil(CONFIG.quality.windowSeconds * fps),
+        );
+        let changed = false;
+        for (let i = 0; i < count; i += 1) {
+          changed ||= quality.sample(1 / fps, lastSampleTime) !== null;
+        }
+        if (changed) {
+          qualityApplier.apply(quality.level());
+        }
+      }
+    },
     score: () => world.score,
     placeZombieAhead: () => {
       const { x, z, heading } = world.hearse;
@@ -338,7 +427,8 @@ function stepLogic(frameSeconds: number): number {
   return accumulator / step;
 }
 
-renderer.setAnimationLoop((time: number) => {
+function frame(time: number): void {
+  sampleQuality(time);
   const frameSeconds =
     lastFrame === null ? 0 : Math.max(0, (time - lastFrame) / 1000);
   lastFrame = time;
@@ -351,7 +441,7 @@ renderer.setAnimationLoop((time: number) => {
       world.delivery,
     );
     showGoal(world);
-    draw(game.scene, game.camera);
+    draw(game.scene, game.camera, time / 1000);
     return;
   }
   if (state === "intro") {
@@ -368,5 +458,23 @@ renderer.setAnimationLoop((time: number) => {
     progress = 1;
   }
   intro.update(progress);
-  draw(intro.scene, intro.camera);
-});
+  draw(intro.scene, intro.camera, time / 1000);
+}
+
+/** Draw only while the page is visible. A hidden page runs no frames and no game clock. */
+function syncLoop(): void {
+  if (document.hidden) {
+    renderer.setAnimationLoop(null);
+    return;
+  }
+  // The first frame after a pause has no time step.
+  lastFrame = null;
+  lastTime = null;
+  lastSampleTime = null;
+  fpsSince = null;
+  fpsFrames = 0;
+  quality.reset();
+  renderer.setAnimationLoop(frame);
+}
+document.addEventListener("visibilitychange", syncLoop);
+syncLoop();

@@ -73,6 +73,17 @@ interface Window {
     gameLoaded: () => boolean;
     /** Draw calls of the last frame, shadow passes included. */
     drawCalls: () => number;
+    /** Triangles of the last frame, shadow passes included. */
+    triangles: () => number;
+    /** Number of frames drawn since the page loaded. It stands still while the page is hidden. */
+    frames: () => number;
+    /** The auto-quality level now. */
+    quality: () => "high" | "medium" | "low";
+    /**
+     * The quality sampler sees this frame rate instead of the real one (null: the real one).
+     * In test mode the sampler sees nothing else.
+     */
+    simulateFps: (fps: number | null) => void;
     /** Number of zombies inside the camera frame. */
     zombiesInView: () => number;
   };
