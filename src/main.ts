@@ -268,6 +268,21 @@ if (query.get("test") === "1") {
       // Count the time from now: a slow frame must not delay the first sample.
       lastSampleTime = performance.now() / 1000;
       quality.reset();
+      if (fps !== null && fps > 0) {
+        // Slow software WebGL can delay frames: fill the window now, so the first
+        // decision does not wait for a late frame.
+        const count = Math.max(
+          1,
+          Math.ceil(CONFIG.quality.windowSeconds * fps),
+        );
+        let changed = false;
+        for (let i = 0; i < count; i += 1) {
+          changed ||= quality.sample(1 / fps, lastSampleTime) !== null;
+        }
+        if (changed) {
+          qualityApplier.apply(quality.level());
+        }
+      }
     },
     score: () => world.score,
     placeZombieAhead: () => {
