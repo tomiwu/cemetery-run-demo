@@ -11,6 +11,13 @@ import {
   type Grave,
 } from "./graves";
 import {
+  createClimb,
+  stepClimb,
+  topSpeedFactor,
+  type ClimbEvent,
+  type ClimbState,
+} from "./climb";
+import {
   createDelivery,
   pickupZone,
   stepDelivery,
@@ -49,6 +56,7 @@ export type WorldEvent =
   | BumpEvent
   | GraveBrokenEvent
   | DeliveryEvent
+  | ClimbEvent
   | RoundEndedEvent;
 
 /** The hearse settings of the logic step: the motion numbers and the knock-back decay. */
@@ -62,6 +70,8 @@ export interface World {
   graves: readonly Grave[];
   /** The coffin delivery loop. Its target grave never breaks. */
   delivery: DeliveryState;
+  /** The zombies inside the hearse (PRD D21). */
+  climb: ClimbState;
   /** The round clock. After its end, `stepWorld` changes nothing. */
   round: RoundState;
   zombies: Zombie[];
@@ -146,6 +156,7 @@ export function createWorld(map: CemeteryMap, rng: () => number): World {
     hearse,
     graves,
     delivery,
+    climb: createClimb(),
     round: createRound(),
     zombies: horde.zombies,
     time: 0,
@@ -171,7 +182,11 @@ export function stepWorld(
     return world.events.length === 0 ? world : { ...world, events: [] };
   }
   const resolved = resolveHearse(
-    stepHearse(world.hearse, input, dt, HEARSE),
+    stepHearse(world.hearse, input, dt, {
+      ...HEARSE,
+      // Each zombie inside lowers the top speed.
+      maxSpeed: HEARSE.maxSpeed * topSpeedFactor(world.climb.inside),
+    }),
     dt,
     world.map.obstacles,
     world.map.bounds,
@@ -192,8 +207,22 @@ export function stepWorld(
   const time = world.time + dt;
   const wave = waveAt(time);
   const params = waveParams(wave);
-  let zombies = hits.zombies;
-  let nextId = world.nextId;
+  const climbed = stepClimb(
+    world.climb,
+    {
+      hearse,
+      zombies: hits.zombies,
+      impacts: resolved.events.flatMap((event) =>
+        event.type === "bump" ? [event.impact] : [],
+      ),
+      nextId: world.nextId,
+      zombieSpeed: params.speed,
+      isBlocked: (x, z) => blocked(world.map, x, z, graves),
+    },
+    dt,
+  );
+  let zombies = climbed.zombies;
+  let nextId = climbed.nextId;
   let spawnTimer = world.spawnTimer - dt;
   if (spawnTimer <= 0) {
     const spawned = spawnZombie(
@@ -206,7 +235,8 @@ export function stepWorld(
         keepOut: keepOutZones(world.map, graves, world.delivery),
       },
       rng,
-      params,
+      // Zombies inside count as alive: when they jump out, the horde stays within its maximum.
+      { ...params, maxAlive: params.maxAlive - climbed.state.inside },
     );
     if (spawned !== null) {
       zombies = [...zombies, spawned];
@@ -217,7 +247,7 @@ export function stepWorld(
       spawnTimer = 0;
     }
   }
-  const delivered = stepDelivery(
+  const stepped = stepDelivery(
     world.delivery,
     hearse,
     world.map,
@@ -225,10 +255,24 @@ export function stepWorld(
     dt,
     rng,
   );
+  // A lost coffin goes back to the chapel.
+  const delivered = climbed.coffinLost
+    ? {
+        ...stepped,
+        state: { ...stepped.state, coffin: "atChapel" as const, dwell: 0 },
+      }
+    : stepped;
   const deliveredNow = delivered.state.deliveries - world.delivery.deliveries;
-  const popped = world.popped + hits.events.length;
-  const score =
-    world.score + hits.scoreAdded + deliveredNow * CONFIG.delivery.points;
+  const popped = world.popped + hits.events.length + climbed.thrown;
+  const penalty = climbed.coffinLost ? CONFIG.climb.coffinPenalty : 0;
+  const score = Math.max(
+    0,
+    world.score +
+      hits.scoreAdded +
+      climbed.thrown * CONFIG.score.pop +
+      deliveredNow * CONFIG.delivery.points -
+      penalty,
+  );
   // The delivery may have changed: the keep-out zones use the new state.
   const horde = fillToMinimum(
     { map: world.map, graves, delivery: delivered.state, nextId },
@@ -249,6 +293,7 @@ export function stepWorld(
     hearse,
     graves,
     delivery: delivered.state,
+    climb: climbed.state,
     round: clock.round,
     zombies,
     time,
@@ -262,6 +307,7 @@ export function stepWorld(
         : []),
       ...resolved.events,
       ...hits.events,
+      ...climbed.events,
       ...delivered.events,
       ...clock.events,
     ],

@@ -69,6 +69,10 @@ interface Window {
     timeLeft: () => number;
     /** Put a walking zombie 4 m in front of the hearse. */
     placeZombieAhead: () => void;
+    /** Put a walking zombie at a place (x, z in metres). It faces the hearse. */
+    placeZombieAt: (x: number, z: number) => void;
+    /** The number of zombies inside the hearse. */
+    inside: () => number;
     /** True when the cemetery models are in the game scene. */
     gameLoaded: () => boolean;
     /** Draw calls of the last frame, shadow passes included. */

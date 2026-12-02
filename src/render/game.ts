@@ -37,6 +37,7 @@ import { createPopLayer } from "./pop";
 import { createBreakLayer } from "./graveBreak";
 import { createFader } from "./occlusion";
 import { createZombieLayer } from "./zombies";
+import { createClimbLayer } from "./climb";
 import type { Zombie } from "../logic/zombies";
 import { PALETTE } from "./palette";
 import type { QualityTargets } from "./quality";
@@ -71,7 +72,12 @@ export interface GameScene {
     zombies: readonly Zombie[],
     frameSeconds: number,
     delivery: DeliveryState,
+    inside: number,
   ) => void;
+  /** A zombie at (x, z) climbs into the hearse: it jumps to the rear door and slides in. */
+  climbIn: (x: number, z: number) => void;
+  /** A zombie flies out of the rear door at (x, z), lands at (toX, toZ) and pops there. */
+  throwOut: (x: number, z: number, toX: number, toZ: number) => void;
   /** A coffin was delivered to this grave: the coffin lowers and earth fills the pit. */
   delivered: (graveId: number) => void;
   /** A zombie was hit: start the pop effect. */
@@ -204,6 +210,8 @@ export function createGameScene(
   scene.add(zombieLayer.group);
   const popLayer = createPopLayer(CONFIG.spawn.seed + 101);
   scene.add(popLayer.group);
+  const climbLayer = createClimbLayer(popLayer.burst);
+  scene.add(climbLayer.group);
   const breakLayer = createBreakLayer(CONFIG.spawn.seed + 131);
   scene.add(breakLayer.group);
 
@@ -251,6 +259,7 @@ export function createGameScene(
       }
     }
   });
+  hearse.group.add(climbLayer.heads);
   scene.add(hearse.group);
 
   const offset = new Vector3(
@@ -311,8 +320,10 @@ export function createGameScene(
     zombies: readonly Zombie[],
     frameSeconds: number,
     delivery: DeliveryState,
+    inside: number,
   ): void {
     placeHearse(state, frameSeconds);
+    climbLayer.update(state, inside, frameSeconds);
     deliveryLayer.update(delivery, frameSeconds);
     popLayer.update(frameSeconds);
     breakLayer.update(frameSeconds);
@@ -390,7 +401,10 @@ export function createGameScene(
       graves.reset();
       lanternLayer.relight();
       deliveryLayer.reset();
+      climbLayer.reset();
     },
+    climbIn: climbLayer.climbIn,
+    throwOut: climbLayer.throwOut,
     puff: breakLayer.puffAt,
     shake,
     snap,

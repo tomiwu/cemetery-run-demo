@@ -27,6 +27,36 @@ export const CONFIG = {
     /** The arrow above the target grave: height, bob height (m) and bob speed (rad/s). */
     arrow: { height: 3, bob: 0.25, bobSpeed: 2.2 },
   },
+  /**
+   * Zombies climb into a slow hearse (PRD D21, section 3). A walking zombie within `radius` m of
+   * the hearse for `seconds`, while the hearse is slower than `maxSpeed` m/s, climbs in. Each
+   * zombie inside lowers the top speed by `topSpeedLossEach` (a share). At `loseCoffinAt` inside the
+   * coffin is lost and `coffinPenalty` points go. Shake off: `shakeSpeed` m/s for `shakeSeconds`
+   * in a row, or a wall or tree hit with an impact of `shakeImpact` m/s, throws one zombie out.
+   */
+  climb: {
+    maxSpeed: 2.5,
+    radius: 2.4,
+    seconds: 0.6,
+    topSpeedLossEach: 0.08,
+    loseCoffinAt: 3,
+    coffinPenalty: 3,
+    shakeSpeed: 8,
+    shakeSeconds: 1.5,
+    shakeImpact: 5,
+    /** Zombies that jump out of a lost coffin land this far (m) from the hearse middle. */
+    jumpOutRadius: 3.2,
+    /** The rear door is this far (m) behind the hearse middle. */
+    rearDoor: 2.7,
+    /** A thrown zombie lands this far (m) behind the rear door. */
+    throwDistance: 3,
+    /** Draw: seconds of the climb-in slide, and of the flight of a thrown zombie. */
+    enterSeconds: 0.4,
+    flySeconds: 0.5,
+    /** Draw: height in metres of the jump arc of a climbing zombie and of a thrown zombie. */
+    enterArc: 1.1,
+    flyArc: 1.8,
+  },
   /** Score values. */
   score: { pop: 1 },
   /** Length of the intro in seconds. */

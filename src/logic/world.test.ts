@@ -88,8 +88,11 @@ describe("stepWorld", () => {
         world.zombies.filter((z) => z.state === "walking").length,
       ).toBeLessThanOrEqual(waveParams(waveAt(world.time)).maxAlive);
     }
-    // At the end of a long round the maximum is the cap, and the horde fills it.
-    expect(world.zombies.length).toBe(CONFIG.waves.maxAliveCap);
+    // At the end of a long round the maximum is the cap, and the horde fills it. Zombies inside
+    // the hearse count as part of the horde.
+    expect(world.zombies.length + world.climb.inside).toBe(
+      CONFIG.waves.maxAliveCap,
+    );
   });
 
   it("starts the round with the horde: at least 10 zombies walk at time 0", () => {
@@ -255,9 +258,14 @@ describe("stepWorld", () => {
     const known = new Set<number>();
     for (let i = 0; i < 60 * 60; i += 1) {
       world = stepWorld(world, { x: 0, y: 0.6 }, STEP, rng);
+      // Zombies that jump out of a lost coffin land next to the hearse. They are no spawns.
+      const jumped = world.events.some((event) => event.type === "coffinLost");
       for (const zombie of world.zombies) {
         if (!known.has(zombie.id)) {
           known.add(zombie.id);
+          if (jumped) {
+            continue;
+          }
           expect(
             Math.hypot(zombie.x - world.hearse.x, zombie.z - world.hearse.z),
           ).toBeGreaterThanOrEqual(CONFIG.spawnMinDistance - 0.2);
@@ -557,8 +565,11 @@ describe("round in stepWorld", () => {
     expect(world.round.result).toEqual({
       deliveries: 2,
       popped: 3,
-      score: 13,
+      // The still hearse may lose a coffin to zombies inside: the score stays at 0 or more.
+      score: world.score,
     });
+    expect(world.score).toBeLessThanOrEqual(13);
+    expect(world.score).toBeGreaterThanOrEqual(0);
   });
 
   it("changes nothing and gives no events after the end", () => {
@@ -570,5 +581,142 @@ describe("round in stepWorld", () => {
     expect(after.time).toBe(ended.time);
     expect(after.hearse).toEqual(ended.hearse);
     expect(after.zombies).toEqual(ended.zombies);
+  });
+});
+
+describe("zombies inside in stepWorld", () => {
+  /** A still hearse in the open, with these zombies beside it (no other zombies). */
+  function still(
+    sides: number[],
+    coffin: "atChapel" | "inHearse" = "atChapel",
+  ) {
+    const start = createWorld(map, createRandom(1));
+    const { x, z } = start.hearse;
+    const zombies = sides.map((side, index) => ({
+      id: 2000 + index,
+      x: x + side * 1.5,
+      z: z + index * 0.2,
+      heading: 0,
+      speed: 0,
+      state: "walking" as const,
+      side: 0,
+      goalX: x + side * 1.5,
+      goalZ: z,
+      goalLeft: 0,
+    }));
+    return longRound({
+      ...start,
+      zombies,
+      nextId: 3000,
+      delivery: { ...start.delivery, coffin },
+    });
+  }
+
+  it("a zombie climbs into a still hearse: it leaves the list, inside is 1", () => {
+    let world = still([1]);
+    const events: string[] = [];
+    for (let i = 0; i < 60; i += 1) {
+      world = stepWorld(world, NO_INPUT, STEP, createRandom(2));
+      events.push(...world.events.map((event) => event.type));
+    }
+    expect(world.climb.inside).toBe(1);
+    expect(world.zombies.some((zombie) => zombie.id === 2000)).toBe(false);
+    expect(events).toContain("zombieClimbedIn");
+  });
+
+  it("each zombie inside lowers the top speed by 8 %", () => {
+    const base = still([]);
+    const full = run(base, 2, createRandom(2), { x: 0, y: 1 });
+    const loaded = run(
+      { ...base, climb: { ...base.climb, inside: 2 } },
+      2,
+      createRandom(2),
+      { x: 0, y: 1 },
+    );
+    expect(full.hearse.speed).toBeCloseTo(CONFIG.hearse.maxSpeed, 6);
+    expect(loaded.hearse.speed).toBeCloseTo(
+      CONFIG.hearse.maxSpeed * (1 - 2 * CONFIG.climb.topSpeedLossEach),
+      6,
+    );
+  });
+
+  it("at 3 inside the coffin goes back to the chapel and the score loses 3", () => {
+    let world = still([1, -1, 1], "inHearse");
+    world = { ...world, score: 10 };
+    let lost = 0;
+    for (let i = 0; i < 60; i += 1) {
+      world = stepWorld(world, NO_INPUT, STEP, createRandom(2));
+      lost += world.events.filter(
+        (event) => event.type === "coffinLost",
+      ).length;
+    }
+    expect(lost).toBe(1);
+    expect(world.delivery.coffin).toBe("atChapel");
+    expect(world.score).toBe(7);
+    expect(world.climb.inside).toBe(0);
+    const near = world.zombies.filter(
+      (zombie) =>
+        zombie.state === "walking" &&
+        Math.hypot(zombie.x - world.hearse.x, zombie.z - world.hearse.z) <
+          CONFIG.climb.jumpOutRadius + 0.5,
+    );
+    expect(near.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("the score does not go below 0", () => {
+    let world = still([1, -1, 1], "inHearse");
+    for (let i = 0; i < 40; i += 1) {
+      world = stepWorld(world, NO_INPUT, STEP, createRandom(2));
+    }
+    expect(world.score).toBe(0);
+  });
+
+  it("a fast hearse pops the zombie and nothing climbs in", () => {
+    let world = zombieAhead(createWorld(map, createRandom(1)), 4);
+    world = longRound({
+      ...world,
+      hearse: { ...world.hearse, speed: 8 },
+    });
+    world = run(world, 1, createRandom(2), { x: 0, y: 1 });
+    expect(world.climb.inside).toBe(0);
+    expect(world.score).toBeGreaterThanOrEqual(1);
+  });
+
+  it("speed shakes one zombie out and it pops (+1)", () => {
+    const base = still([]);
+    let world = {
+      ...base,
+      climb: { ...base.climb, inside: 1 },
+      hearse: { ...base.hearse, speed: 9 },
+    };
+    const before = world.score;
+    let thrown = 0;
+    for (let i = 0; i < 100; i += 1) {
+      world = stepWorld(world, { x: 0, y: 0 }, STEP, createRandom(2));
+      // Keep the speed: the test is about the shake time.
+      world = { ...world, hearse: { ...world.hearse, speed: 9 } };
+      thrown += world.events.filter(
+        (event) => event.type === "zombieThrownOut",
+      ).length;
+    }
+    expect(thrown).toBe(1);
+    expect(world.climb.inside).toBe(0);
+    expect(world.score).toBeGreaterThanOrEqual(before + 1);
+    expect(world.popped).toBeGreaterThanOrEqual(1);
+  });
+
+  it("pickup still works with zombies inside", () => {
+    const base = still([]);
+    const zone = pickupZone(map);
+    const world = run(
+      {
+        ...base,
+        climb: { ...base.climb, inside: 2 },
+        hearse: { x: zone.x, z: zone.z, heading: 0, speed: 0 },
+      },
+      CONFIG.delivery.pickupSeconds + 0.2,
+      createRandom(2),
+    );
+    expect(world.delivery.coffin).toBe("inHearse");
   });
 });

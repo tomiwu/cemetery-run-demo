@@ -26,9 +26,9 @@ import { zombiePose } from "./zombieLook";
  */
 
 /** Height of the model as built, in metres. The drawn height is `CONFIG.zombie.height`. */
-const MODEL_HEIGHT = 1.6;
-const HIP_Y = 0.72;
-const SHOULDER_Y = 1.2;
+export const MODEL_HEIGHT = 1.6;
+export const HIP_Y = 0.72;
+export const SHOULDER_Y = 1.2;
 /** Walk cycles per second of walking. */
 const STEP_RATE = 0.7;
 
@@ -55,7 +55,7 @@ interface Part {
   move: "leg-left" | "leg-right" | "arm-left" | "arm-right" | "body";
 }
 
-function material(vertexColors = true): MeshStandardMaterial {
+export function material(vertexColors = true): MeshStandardMaterial {
   return new MeshStandardMaterial({
     vertexColors,
     roughness: 0.95,
@@ -67,7 +67,7 @@ function material(vertexColors = true): MeshStandardMaterial {
 }
 
 /** Leg: trousers and a shoe. The origin is the hip. */
-function legGeometry(): BufferGeometry {
+export function legGeometry(): BufferGeometry {
   const batch = new GeometryBatch();
   batch.add(new BoxGeometry(0.2, 0.58, 0.22), {
     y: -0.29,
@@ -87,7 +87,7 @@ function legGeometry(): BufferGeometry {
 }
 
 /** Arm: sleeve and a skin forearm. The origin is the shoulder. The arm points down (-y). */
-function armGeometry(): BufferGeometry {
+export function armGeometry(): BufferGeometry {
   const batch = new GeometryBatch();
   batch.add(new BoxGeometry(0.17, 0.28, 0.17), {
     y: -0.14,
@@ -105,7 +105,7 @@ function armGeometry(): BufferGeometry {
 }
 
 /** Torso: a shirt (white, tinted per zombie), a belt and torn hem pieces. The origin is the hip. */
-function torsoGeometry(): BufferGeometry {
+export function torsoGeometry(): BufferGeometry {
   const batch = new GeometryBatch();
   batch.add(new BoxGeometry(0.46, 0.5, 0.28), { y: 0.3, color: "#ffffff" });
   batch.add(new BoxGeometry(0.5, 0.1, 0.32), { y: 0.02, color: "#ffffff" });
@@ -141,7 +141,7 @@ function torsoGeometry(): BufferGeometry {
 }
 
 /** Head: skin, big white eyes with dark dots, a dark mouth and a few hair tufts. */
-function headGeometry(): BufferGeometry {
+export function headGeometry(): BufferGeometry {
   const batch = new GeometryBatch();
   const centre = 0.17;
   batch.add(new BoxGeometry(0.34, 0.34, 0.32), {

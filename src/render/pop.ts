@@ -125,6 +125,8 @@ export interface PopLayer {
   group: Group;
   /** A zombie was hit: squash it and start a burst at its place. */
   hit: (zombie: Zombie) => void;
+  /** Start a burst of leaves and dust at a place, with no squash (a zombie thrown out of the hearse). */
+  burst: (x: number, z: number) => void;
   /** Move the pieces on by the frame time. */
   update: (frameSeconds: number) => void;
   /** The zombies that squash now. The zombie layer draws them. */
@@ -174,7 +176,11 @@ export function createPopLayer(seed: number): PopLayer {
 
   function hit(zombie: Zombie): void {
     squashing.push({ zombie, age: 0 });
-    const burst = makeBurst(zombie.x, zombie.z, random);
+    burstAt(zombie.x, zombie.z);
+  }
+
+  function burstAt(x: number, z: number): void {
+    const burst = makeBurst(x, z, random);
     let next = 0;
     for (const [index, slot] of slots.entries()) {
       const piece = burst[next];
@@ -252,5 +258,5 @@ export function createPopLayer(seed: number): PopLayer {
     }
   }
 
-  return { group, hit, update, squashed: () => squashList };
+  return { group, hit, burst: burstAt, update, squashed: () => squashList };
 }
