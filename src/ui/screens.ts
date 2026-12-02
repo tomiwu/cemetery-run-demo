@@ -16,6 +16,8 @@ export interface Screens {
   setTimeLeft: (seconds: number) => void;
   /** Show the coffin icon: an outline at the chapel, filled in the hearse. */
   setCoffin: (coffin: "atChapel" | "inHearse") => void;
+  /** Show the inside counter: the slots of the zombies in the hearse. */
+  setInside: (inside: number) => void;
   /** Show the edge arrow for the goal. Null hides it (the goal is on the screen). */
   setGoal: (goal: Goal, arrow: EdgeArrow | null) => void;
   /** Show the banner "Wave N" for a wave (0 is the first wave). It goes away by itself. */
@@ -43,6 +45,25 @@ function coffinIcon(): SVGSVGElement {
   const shape = document.createElementNS(SVG, "path");
   shape.setAttribute("d", "M9 2h6l4 6-3 14H8L5 8z");
   svg.append(shape);
+  return svg;
+}
+
+/** A small round zombie head with two eyes as an SVG icon. The fill is set by the CSS state of the slot. */
+function headIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "inside-icon");
+  svg.setAttribute("aria-hidden", "true");
+  const face = document.createElementNS(SVG, "path");
+  face.setAttribute("class", "inside-face");
+  face.setAttribute(
+    "d",
+    "M12 3c5 0 8 3.4 8 8.2 0 3.4-1.6 6.1-3.5 7.8H7.5C5.6 17.3 4 14.6 4 11.2 4 6.4 7 3 12 3z",
+  );
+  const eyes = document.createElementNS(SVG, "path");
+  eyes.setAttribute("class", "inside-eyes");
+  eyes.setAttribute("d", "M8 9.5h2.8v3H8zM13.2 9.5H16v3h-2.8zM9.5 15.5h5");
+  svg.append(face, eyes);
   return svg;
 }
 
@@ -131,7 +152,14 @@ export function createScreens(
   const waveText = element("p", "hud-wave");
   waveText.setAttribute("role", "status");
   waveText.style.animationDuration = `${String(CONFIG.waves.bannerSeconds)}s`;
-  hud.append(timeText, scoreText, coffin, waveText);
+  const insideBox = element("div", "hud-inside");
+  const insideSlots = Array.from({ length: CONFIG.climb.loseCoffinAt }, () => {
+    const slot = element("span", "inside-slot");
+    slot.append(headIcon());
+    insideBox.append(slot);
+    return slot;
+  });
+  hud.append(timeText, scoreText, coffin, insideBox, waveText);
   const edge = element("div", "edge-arrow");
   edge.hidden = true;
   edge.append(arrowIcon());
@@ -156,6 +184,26 @@ export function createScreens(
     }
   }
   setCoffin("atChapel");
+  let shownInside = -1;
+  function setInside(inside: number): void {
+    if (inside === shownInside) {
+      return;
+    }
+    shownInside = inside;
+    for (const [index, slot] of insideSlots.entries()) {
+      slot.dataset["state"] = index < inside ? "filled" : "empty";
+    }
+    // One more and the coffin is lost: the slots blink.
+    insideBox.classList.toggle(
+      "blink",
+      inside === CONFIG.climb.loseCoffinAt - 1,
+    );
+    insideBox.setAttribute(
+      "aria-label",
+      STRINGS.zombiesInside(inside, CONFIG.climb.loseCoffinAt),
+    );
+  }
+  setInside(0);
   function setGoal(goal: Goal, arrow: EdgeArrow | null): void {
     edge.dataset["goal"] = goal;
     edge.setAttribute(
@@ -187,6 +235,7 @@ export function createScreens(
     setScore,
     setTimeLeft,
     setCoffin,
+    setInside,
     setGoal,
     showWave,
     setResult(value) {

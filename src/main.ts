@@ -287,30 +287,10 @@ if (query.get("test") === "1") {
     score: () => world.score,
     placeZombieAhead: () => {
       const { x, z, heading } = world.hearse;
-      const ahead = {
-        x: x + Math.sin(heading) * 4,
-        z: z + Math.cos(heading) * 4,
-      };
-      world = {
-        ...world,
-        zombies: [
-          ...world.zombies,
-          {
-            id: world.nextId,
-            ...ahead,
-            // It faces the hearse.
-            heading: heading + Math.PI,
-            speed: waveParams(0).speed,
-            state: "walking",
-            side: 0,
-            goalX: ahead.x,
-            goalZ: ahead.z,
-            goalLeft: 0,
-          },
-        ],
-        nextId: world.nextId + 1,
-      };
+      placeZombie(x + Math.sin(heading) * 4, z + Math.cos(heading) * 4);
     },
+    placeZombieAt: placeZombie,
+    inside: () => world.climb.inside,
     zombiesInView: () => {
       game.camera.updateMatrixWorld();
       const point = new Vector3();
@@ -326,6 +306,29 @@ if (query.get("test") === "1") {
 
 let lastFrame: number | null = null;
 
+/** Test hook: add a walking zombie at a place. It faces the hearse. */
+function placeZombie(x: number, z: number): void {
+  world = {
+    ...world,
+    zombies: [
+      ...world.zombies,
+      {
+        id: world.nextId,
+        x,
+        z,
+        heading: Math.atan2(world.hearse.x - x, world.hearse.z - z),
+        speed: waveParams(0).speed,
+        state: "walking",
+        side: 0,
+        goalX: x,
+        goalZ: z,
+        goalLeft: 0,
+      },
+    ],
+    nextId: world.nextId + 1,
+  };
+}
+
 /** Shake the camera, except for players who ask for less motion. */
 function shake(amplitude: number, seconds: number): void {
   if (!reducedMotion.matches) {
@@ -338,6 +341,7 @@ function showHud(current: World): void {
   screens.setScore(current.score);
   screens.setTimeLeft(current.round.timeLeft);
   screens.setCoffin(current.delivery.coffin);
+  screens.setInside(current.climb.inside);
 }
 
 const goalPoint = new Vector3();
@@ -397,6 +401,13 @@ function showEvents(current: World): void {
     } else if (event.type === "graveBroken") {
       game.breakGrave(event.id, event.x, event.z);
       shake(CONFIG.graveHit.shake.amplitude, CONFIG.graveHit.shake.seconds);
+    } else if (event.type === "zombieClimbedIn") {
+      game.climbIn(event.x, event.z);
+    } else if (event.type === "zombieThrownOut") {
+      game.throwOut(event.x, event.z, event.toX, event.toZ);
+      shake(CONFIG.hit.shake.amplitude, CONFIG.hit.shake.seconds);
+    } else if (event.type === "coffinLost") {
+      shake(CONFIG.graveHit.shake.amplitude, CONFIG.graveHit.shake.seconds);
     } else if (event.type === "coffinDelivered") {
       game.delivered(event.graveId);
     } else if (event.type === "waveStarted") {
@@ -439,6 +450,7 @@ function frame(time: number): void {
       world.zombies,
       frameSeconds,
       world.delivery,
+      world.climb.inside,
     );
     showGoal(world);
     draw(game.scene, game.camera, time / 1000);

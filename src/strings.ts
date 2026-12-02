@@ -11,6 +11,9 @@ export const STRINGS = {
   timeLeft: "Time left",
   coffinAtChapel: "Coffin at the chapel",
   coffinInHearse: "Coffin in the hearse",
+  /** Screen reader text of the inside counter: how many of the slots hold a zombie. */
+  zombiesInside: (inside: number, slots: number): string =>
+    `Zombies in the hearse: ${String(inside)} of ${String(slots)}`,
   goalChapel: "Go to the chapel",
   goalGrave: "Go to the dug grave",
   /** End screen. */
