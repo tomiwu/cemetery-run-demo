@@ -15,6 +15,9 @@ import {
   IMAGE_CHECK_RETRIES,
   IMAGE_CREATE_ERROR,
   classifyImageCheck,
+  classifyStoreHealth,
+  compareReadyIssues,
+  issueFromBranch,
   imageRecoveryStep,
   NETWORK_ERROR,
   containerNameOf,
@@ -131,14 +134,15 @@ check(
 check(
   "limit: podman/crun errors and other stall words are not a limit",
   !CLAUDE_LIMIT.test(
-    'ExecError: error creating temporary file: No such file or directory crun: error opening file /tmp/xdg-runtime-box-47/crun/x',
+    "ExecError: error creating temporary file: No such file or directory crun: error opening file /tmp/xdg-runtime-box-47/crun/x",
   ) &&
     !CLAUDE_LIMIT.test("usage limit") &&
     !CLAUDE_LIMIT.test("rate limit, try later") &&
     !CLAUDE_LIMIT.test("overloaded"),
 );
 // Fresh log text: an old retry's limit line in the same log file is not seen.
-const oldLog = "visual-fixer-1 try 1\nYou've hit your 5-hour limit · resets 12:20pm (UTC)\n";
+const oldLog =
+  "visual-fixer-1 try 1\nYou've hit your 5-hour limit · resets 12:20pm (UTC)\n";
 const newLog = oldLog + "ExecError: crun: error opening file /tmp/x\n";
 check(
   "log: only text after the attempt start",
@@ -265,13 +269,18 @@ check("sleepUntil: wall-clock deadline reached", Date.now() - t0 >= 120);
 await sleepUntil(t0 - 1000);
 check("sleepUntil: past deadline returns at once", Date.now() - t0 < 1000);
 
-
 // Merge gate: parse jobs from `gh run view --json jobs` (no jq string escapes).
 const REQ = ["format", "lint", "typecheck", "test", "build", "e2e"];
 const ghJson = JSON.stringify({
-  jobs: REQ.map((name) => ({ name, conclusion: "success", status: "completed" })),
+  jobs: REQ.map((name) => ({
+    name,
+    conclusion: "success",
+    status: "completed",
+  })),
 });
-const parsed = (JSON.parse(ghJson) as { jobs: { name: string; conclusion: string }[] }).jobs;
+const parsed = (
+  JSON.parse(ghJson) as { jobs: { name: string; conclusion: string }[] }
+).jobs;
 check("gate: all six success -> ok", jobGate(parsed, REQ).ok);
 check(
   "gate: one failure in a second run wins",
@@ -279,12 +288,27 @@ check(
 );
 check(
   "gate: a missing job blocks",
-  jobGate(parsed.filter((j) => j.name !== "build"), REQ).note.includes("build=missing"),
+  jobGate(
+    parsed.filter((j) => j.name !== "build"),
+    REQ,
+  ).note.includes("build=missing"),
 );
 check(
   "gate: skipped or pending blocks",
-  !jobGate([...parsed.filter((j) => j.name !== "test"), { name: "test", conclusion: "skipped" }], REQ).ok &&
-    !jobGate([...parsed.filter((j) => j.name !== "lint"), { name: "lint", conclusion: null }], REQ).ok,
+  !jobGate(
+    [
+      ...parsed.filter((j) => j.name !== "test"),
+      { name: "test", conclusion: "skipped" },
+    ],
+    REQ,
+  ).ok &&
+    !jobGate(
+      [
+        ...parsed.filter((j) => j.name !== "lint"),
+        { name: "lint", conclusion: null },
+      ],
+      REQ,
+    ).ok,
 );
 const dd = new EventDeduper();
 check(
@@ -330,33 +354,73 @@ check(
 // Robustness: network errors and container names from podman errors.
 check(
   "network: EAI_AGAIN API error is a network error",
-  NETWORK_ERROR.test("API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)"),
+  NETWORK_ERROR.test(
+    "API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)",
+  ),
 );
-check("network: a test failure is not a network error", !NETWORK_ERROR.test("expect(received).toBe(expected)"));
+check(
+  "network: a test failure is not a network error",
+  !NETWORK_ERROR.test("expect(received).toBe(expected)"),
+);
 check(
   "container: name from a podman rm error",
   containerNameOf(
     "Error: podman rm failed: Command failed: podman rm -f sandcastle-048e75d8-3bbc-4972-b520-0da2f44984a0",
   ) === "sandcastle-048e75d8-3bbc-4972-b520-0da2f44984a0",
 );
-check("container: no name gives undefined", containerNameOf("podman rm failed") === undefined);
+check(
+  "container: no name gives undefined",
+  containerNameOf("podman rm failed") === undefined,
+);
 
 // Image check: a transient inspect error is not a missing image.
 check("image: exit 0 is ok", classifyImageCheck(0, "") === "ok");
 check(
   "image: 'image not known' is missing",
-  classifyImageCheck(125, "Error: localhost/sandcastle:x: image not known") === "missing",
+  classifyImageCheck(125, "Error: localhost/sandcastle:x: image not known") ===
+    "missing",
 );
 check(
   "image: a lock error is transient",
   classifyImageCheck(125, "Error: database is locked") === "transient",
 );
 check("image: ok -> use", imageRecoveryStep("ok", 0, false) === "use");
-check("image: first misses -> wait", imageRecoveryStep("missing", 0, false) === "wait");
+check(
+  "image: first misses -> wait",
+  imageRecoveryStep("missing", 0, false) === "wait",
+);
 check(
   "image: missing after all retries -> rebuild once",
   imageRecoveryStep("missing", IMAGE_CHECK_RETRIES - 1, false) === "rebuild" &&
     imageRecoveryStep("missing", IMAGE_CHECK_RETRIES - 1, true) === "give-up",
+);
+
+check(
+  "store: inspect and run ok -> ok; any failure -> rebuild",
+  classifyStoreHealth(0, 0) === "ok" &&
+    classifyStoreHealth(1, 0) === "rebuild" &&
+    classifyStoreHealth(0, 1) === "rebuild" &&
+    classifyStoreHealth(125, 125) === "rebuild",
+);
+check(
+  "ready: an open PR comes before a higher-priority new issue",
+  compareReadyIssues(
+    { number: 32, priority: 1 },
+    { number: 11, priority: 2 },
+    new Set([11]),
+  ) > 0 &&
+    compareReadyIssues(
+      { number: 32, priority: 1 },
+      { number: 11, priority: 2 },
+      new Set(),
+    ) < 0,
+);
+check(
+  "branch: issue number from a Sandcastle branch only",
+  issueFromBranch("sandcastle/issue-11-1796025794769") === 11 &&
+    issueFromBranch("refs/heads/sandcastle/issue-44-1") === 44 &&
+    issueFromBranch("loop/store-health") === undefined &&
+    issueFromBranch("sandcastle/issue-11") === undefined,
 );
 check(
   "image: transient after all retries -> give up (no rebuild)",
@@ -370,10 +434,22 @@ check(
 );
 
 // Visual judge.
-check("judge: label visual -> judge", needsVisualJudge(["Sandcastle", "visual"], "", []));
-check("judge: 'Visual match' in body -> judge", needsVisualJudge([], "- [ ] Visual match: ...", []));
-check("judge: render file changed -> judge", needsVisualJudge([], "", ["src/render/hearse.ts"]));
-check("judge: logic only -> no judge", !needsVisualJudge([], "score rules", ["src/logic/score.ts"]));
+check(
+  "judge: label visual -> judge",
+  needsVisualJudge(["Sandcastle", "visual"], "", []),
+);
+check(
+  "judge: 'Visual match' in body -> judge",
+  needsVisualJudge([], "- [ ] Visual match: ...", []),
+);
+check(
+  "judge: render file changed -> judge",
+  needsVisualJudge([], "", ["src/render/hearse.ts"]),
+);
+check(
+  "judge: logic only -> no judge",
+  !needsVisualJudge([], "score rules", ["src/logic/score.ts"]),
+);
 check(
   "judge: verdict PASS",
   parseJudgeVerdict("# Judge\nVERDICT: PASS\n").verdict === "pass",
@@ -384,10 +460,15 @@ check(
   );
   check(
     "judge: verdict FAIL with 2 gaps",
-    v.verdict === "fail" && v.gaps.length === 2 && v.gaps[0] === "hearse has no windows -> add side windows",
+    v.verdict === "fail" &&
+      v.gaps.length === 2 &&
+      v.gaps[0] === "hearse has no windows -> add side windows",
   );
 }
-check("judge: no verdict line -> missing", parseJudgeVerdict("I looked.").verdict === "missing");
+check(
+  "judge: no verdict line -> missing",
+  parseJudgeVerdict("I looked.").verdict === "missing",
+);
 check(
   "judge: fail in round 1 of 3 -> fix; round 3 -> give up; pass -> pass",
   judgeNextStep({ verdict: "fail", gaps: [] }, 1, 3) === "fix" &&
@@ -396,24 +477,34 @@ check(
 );
 {
   const tok = "github_pat_" + "A1b2C3d4E5f6G7h8I9j0KLMNOP";
-  const r = redactSecrets(`podman run -d -e GH_TOKEN=${tok} -e PROJECT=x -w /home ${tok}`);
-  check("redact: env values and tokens are removed", !r.includes(tok) && !r.includes("=x ") && r.includes("-e GH_TOKEN=***"));
+  const r = redactSecrets(
+    `podman run -d -e GH_TOKEN=${tok} -e PROJECT=x -w /home ${tok}`,
+  );
+  check(
+    "redact: env values and tokens are removed",
+    !r.includes(tok) && !r.includes("=x ") && r.includes("-e GH_TOKEN=***"),
+  );
 }
 
 // CI head race: the old failed head must not count after a push.
 check(
   "ci: old PR head after a push -> pending",
-  ciStateOf("old", "new", [{ status: "completed", conclusion: "failure" }]) === "pending",
+  ciStateOf("old", "new", [{ status: "completed", conclusion: "failure" }]) ===
+    "pending",
 );
 check(
   "ci: pushed head with a running run -> pending; done -> success",
-  ciStateOf("new", "new", [{ status: "in_progress", conclusion: "" }]) === "pending" &&
-    ciStateOf("new", "new", [{ status: "completed", conclusion: "success" }]) === "success",
+  ciStateOf("new", "new", [{ status: "in_progress", conclusion: "" }]) ===
+    "pending" &&
+    ciStateOf("new", "new", [
+      { status: "completed", conclusion: "success" },
+    ]) === "success",
 );
 check(
   "ci: no expected head -> plain state; no runs -> none",
-  ciStateOf("a", undefined, [{ status: "completed", conclusion: "failure" }]) === "failure" &&
-    ciStateOf("a", "a", []) === "none",
+  ciStateOf("a", undefined, [
+    { status: "completed", conclusion: "failure" },
+  ]) === "failure" && ciStateOf("a", "a", []) === "none",
 );
 
 // Resume: a visual-fail PR is never merged by the CI path.

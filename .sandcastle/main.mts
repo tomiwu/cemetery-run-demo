@@ -58,6 +58,8 @@ import {
   IMAGE_CHECK_RETRIES,
   IMAGE_CREATE_ERROR,
   classifyImageCheck,
+  compareReadyIssues,
+  issueFromBranch,
   imageRecoveryStep,
   NETWORK_ERROR,
   containerNameOf,
@@ -77,9 +79,12 @@ const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS ?? "10");
 const MAX_FIX_ATTEMPTS = Number(process.env.MAX_FIX_ATTEMPTS ?? "3");
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL ?? "claude-sonnet-5-5";
 const AUTO_MERGE = process.env.AUTO_MERGE === "1"; // 1: squash-merge a PR when all required CI jobs succeed
-const IMAGE = process.env.SANDCASTLE_IMAGE ?? "localhost/sandcastle:cemetery-run-demo";
+const IMAGE =
+  process.env.SANDCASTLE_IMAGE ?? "localhost/sandcastle:cemetery-run-demo";
 // The CI jobs that must all have conclusion "success" before a merge (branch protection uses the same names).
-const REQUIRED_JOBS = (process.env.REQUIRED_JOBS ?? "format,lint,typecheck,test,build,e2e")
+const REQUIRED_JOBS = (
+  process.env.REQUIRED_JOBS ?? "format,lint,typecheck,test,build,e2e"
+)
   .split(",")
   .filter(Boolean);
 const BASE_BRANCH = process.env.BASE_BRANCH ?? "main";
@@ -230,7 +235,11 @@ async function runPhase(
         agent: sandcastle.claudeCode(model, { effort, env }),
       });
       const tail = logTail(name, mark);
-      if (result.commits.length || !(STALL.test(tail) || NETWORK_ERROR.test(tail))) return result;
+      if (
+        result.commits.length ||
+        !(STALL.test(tail) || NETWORK_ERROR.test(tail))
+      )
+        return result;
       failure = `stall text in the agent log: ${tail.slice(-300)}`;
     } catch (error) {
       failure = `${error} ${logTail(name, mark).slice(-600)}`;
@@ -257,11 +266,11 @@ async function runPhase(
           reason: `network error, pause ${NETWORK_PAUSE_MINUTES} min`,
         }
       : CLAUDE_LIMIT.test(failure)
-      ? limitWait(failure, Date.now(), PAUSE_MINUTES, LIMIT_MAX_HOURS)
-      : {
-          untilMs: Date.now() + PAUSE_MINUTES * 60_000,
-          reason: `fixed pause ${PAUSE_MINUTES} min`,
-        };
+        ? limitWait(failure, Date.now(), PAUSE_MINUTES, LIMIT_MAX_HOURS)
+        : {
+            untilMs: Date.now() + PAUSE_MINUTES * 60_000,
+            reason: `fixed pause ${PAUSE_MINUTES} min`,
+          };
     console.log(
       `Pause until ${new Date(w.untilMs).toISOString()} on the wall clock (${w.reason}, pause ${pauses}/${MAX_PAUSES}).`,
     );
@@ -281,12 +290,19 @@ async function safeClose(box: sandcastle.Sandbox): Promise<void> {
     console.log(`Sandbox close failed: ${`${error}`.slice(0, 300)}`);
     const name = containerNameOf(`${error}`);
     if (!name) return;
-    const pid = spawnSync("podman", ["inspect", "--format", "{{.State.Pid}}", name], {
-      encoding: "utf8",
-    }).stdout.trim();
+    const pid = spawnSync(
+      "podman",
+      ["inspect", "--format", "{{.State.Pid}}", name],
+      {
+        encoding: "utf8",
+      },
+    ).stdout.trim();
     if (/^[1-9][0-9]*$/.test(pid)) spawnSync("kill", ["-9", pid]);
     await sleepUntil(Date.now() + 3_000);
-    const rm = spawnSync("podman", ["rm", "-f", name], { encoding: "utf8", timeout: 60_000 });
+    const rm = spawnSync("podman", ["rm", "-f", name], {
+      encoding: "utf8",
+      timeout: 60_000,
+    });
     console.log(`Forced removal of ${name}: exit ${rm.status ?? "timeout"}.`);
   }
 }
@@ -299,14 +315,27 @@ const REBUILD_MIN_FREE_GB = Number(process.env.REBUILD_MIN_FREE_GB ?? "6");
 async function ensureImage(): Promise<void> {
   let rebuilt = false;
   for (let attempt = 0; ; attempt++) {
-    const r = spawnSync("podman", ["image", "inspect", "--format", "{{.Id}}", IMAGE], {
-      encoding: "utf8",
-      timeout: 120_000,
-    });
-    const check = classifyImageCheck(r.status, `${r.stderr ?? ""}${r.error ?? ""}`);
-    const step = imageRecoveryStep(check, attempt % IMAGE_CHECK_RETRIES, rebuilt);
+    const r = spawnSync(
+      "podman",
+      ["image", "inspect", "--format", "{{.Id}}", IMAGE],
+      {
+        encoding: "utf8",
+        timeout: 120_000,
+      },
+    );
+    const check = classifyImageCheck(
+      r.status,
+      `${r.stderr ?? ""}${r.error ?? ""}`,
+    );
+    const step = imageRecoveryStep(
+      check,
+      attempt % IMAGE_CHECK_RETRIES,
+      rebuilt,
+    );
     if (step === "use") return;
-    console.log(`Image ${IMAGE}: ${check} (check ${attempt + 1}): ${`${r.stderr ?? ""}`.trim().slice(0, 200)}`);
+    console.log(
+      `Image ${IMAGE}: ${check} (check ${attempt + 1}): ${`${r.stderr ?? ""}`.trim().slice(0, 200)}`,
+    );
     if (step === "wait") {
       await sleepUntil(Date.now() + IMAGE_WAIT_SECONDS * 1000);
       continue;
@@ -320,12 +349,23 @@ async function ensureImage(): Promise<void> {
           .pop() ?? "0",
       );
       if (freeGb < REBUILD_MIN_FREE_GB) {
-        throw new Error(`Image ${IMAGE} is missing and only ${freeGb} GB is free. No rebuild.`);
+        throw new Error(
+          `Image ${IMAGE} is missing and only ${freeGb} GB is free. No rebuild.`,
+        );
       }
-      console.log(`Rebuild ${IMAGE} from .sandcastle/Containerfile (${freeGb} GB free).`);
+      console.log(
+        `Rebuild ${IMAGE} from .sandcastle/Containerfile (${freeGb} GB free).`,
+      );
       const b = spawnSync(
         "podman",
-        ["build", "-t", IMAGE, "-f", ".sandcastle/Containerfile", ".sandcastle"],
+        [
+          "build",
+          "-t",
+          IMAGE,
+          "-f",
+          ".sandcastle/Containerfile",
+          ".sandcastle",
+        ],
         { stdio: "inherit", timeout: 60 * 60_000 },
       );
       rebuilt = true;
@@ -333,19 +373,25 @@ async function ensureImage(): Promise<void> {
       attempt = -1; // check again from the start
       continue;
     }
-    throw new Error(`Image ${IMAGE} is not usable after ${attempt + 1} checks (${check}).`);
+    throw new Error(
+      `Image ${IMAGE} is not usable after ${attempt + 1} checks (${check}).`,
+    );
   }
 }
 
 // Create a sandbox. An "image not found" create error (also a transient podman error)
 // gets an image check and one more try, not a crash.
-async function createBox(create: () => Promise<sandcastle.Sandbox>): Promise<sandcastle.Sandbox> {
+async function createBox(
+  create: () => Promise<sandcastle.Sandbox>,
+): Promise<sandcastle.Sandbox> {
   await ensureImage();
   try {
     return await create();
   } catch (error) {
     if (!IMAGE_CREATE_ERROR.test(`${error}`)) throw error;
-    console.log(`Sandbox create failed (image): ${`${error}`.slice(0, 200)}. Check the image and try again.`);
+    console.log(
+      `Sandbox create failed (image): ${`${error}`.slice(0, 200)}. Check the image and try again.`,
+    );
     await sleepUntil(Date.now() + IMAGE_WAIT_SECONDS * 1000);
     await ensureImage();
     return await create();
@@ -435,13 +481,18 @@ async function visualRounds(
     if (step === "give-up")
       return {
         passed: true,
-        gaps: verdict.gaps.length ? verdict.gaps : ["the judge wrote no gap list"],
+        gaps: verdict.gaps.length
+          ? verdict.gaps
+          : ["the judge wrote no gap list"],
       };
     await runPhase(sandbox, {
       name: `visual-fixer-${round}`,
       maxIterations: 1,
       promptFile: "./.sandcastle/visual-fix-prompt.md",
-      promptArgs: { ...args, GAPS: verdict.gaps.map((g) => `- ${g}`).join("\n") },
+      promptArgs: {
+        ...args,
+        GAPS: verdict.gaps.map((g) => `- ${g}`).join("\n"),
+      },
     });
     if (!(await checksWithFixes(sandbox, args, issueNumber, `v${round}-`)))
       return { passed: false, gaps: verdict.gaps };
@@ -450,9 +501,21 @@ async function visualRounds(
 
 // Visual FAIL: labels needs-validation + visual-fail, the gap list as a PR comment, no merge.
 function markVisualFail(url: string, gaps: string[]): void {
-  spawnSync("gh", ["pr", "edit", url, "--add-label", "needs-validation", "--add-label", "visual-fail"], {
-    stdio: "inherit",
-  });
+  spawnSync(
+    "gh",
+    [
+      "pr",
+      "edit",
+      url,
+      "--add-label",
+      "needs-validation",
+      "--add-label",
+      "visual-fail",
+    ],
+    {
+      stdio: "inherit",
+    },
+  );
   spawnSync(
     "gh",
     [
@@ -565,8 +628,21 @@ function nextIssue(merged: Set<number>): Issue | undefined {
     ].flatMap((m) => [...m[1].matchAll(/#(\d+)/g)].map((n) => Number(n[1])));
     return blockers.every((b) => !openNumbers.has(b));
   });
-  // Highest priority first, then lowest number. The loop reads the labels again before each iteration.
-  ready.sort((a, b) => priority(a) - priority(b) || a.number - b.number);
+  // Open Sandcastle PRs first (finish in-progress work), then highest priority, then lowest number.
+  const openPrIssues = new Set<number>(
+    JSON.parse(
+      sh("gh", ["pr", "list", "--state", "open", "--json", "headRefName"]),
+    )
+      .map((p: { headRefName: string }) => issueFromBranch(p.headRefName))
+      .filter((n: number | undefined): n is number => n !== undefined),
+  );
+  ready.sort((a, b) =>
+    compareReadyIssues(
+      { number: a.number, priority: priority(a) },
+      { number: b.number, priority: priority(b) },
+      openPrIssues,
+    ),
+  );
   if (open.length && !ready.length) console.log("All open issues are blocked.");
   // The issue list can be stale just after a merge. Check the state of the issue again.
   return ready.find(
@@ -690,7 +766,8 @@ const IDLE_POLL_MINUTES = Number(process.env.IDLE_POLL_MINUTES ?? "10");
 const BLOCKED_REPEAT_HOURS = Number(process.env.BLOCKED_REPEAT_HOURS ?? "2");
 const FAILED_RETRY_HOURS = Number(process.env.FAILED_RETRY_HOURS ?? "2");
 const FAILED_RETRIES = Number(process.env.FAILED_RETRIES ?? "1");
-type LoopEvent = "pr_opened" | "ci_failed" | "loop_idle" | "loop_crashed" | "done";
+type LoopEvent =
+  "pr_opened" | "ci_failed" | "loop_idle" | "loop_crashed" | "done";
 
 // One event per state change: a repeat of the same event with the same state key is not sent.
 const deduper = new EventDeduper();
@@ -703,7 +780,10 @@ async function postEvent(
   stateKey?: string,
   repeatMs?: number,
 ): Promise<void> {
-  if (stateKey !== undefined && !deduper.shouldSend(event, stateKey, Date.now(), repeatMs)) {
+  if (
+    stateKey !== undefined &&
+    !deduper.shouldSend(event, stateKey, Date.now(), repeatMs)
+  ) {
     console.log(`Event ${event} not sent again: same state (${stateKey}).`);
     return;
   }
@@ -789,14 +869,26 @@ function requiredJobsOk(sha: string): { ok: boolean; note: string } {
 }
 
 // Green CI: merge when AUTO_MERGE=1 and every required job succeeded. Returns true on a merge.
-function mergeOrWait(url: string, issueNumber: number, comment: boolean): boolean {
+function mergeOrWait(
+  url: string,
+  issueNumber: number,
+  comment: boolean,
+): boolean {
   const sha = headSha(url);
   const gate = requiredJobsOk(sha);
   console.log(`Merge gate for ${url} at ${sha.slice(0, 7)}: ${gate.note}.`);
   if (AUTO_MERGE && gate.ok) {
     const r = spawnSync(
       "gh",
-      ["pr", "merge", url, "--squash", "--delete-branch", "--match-head-commit", sha],
+      [
+        "pr",
+        "merge",
+        url,
+        "--squash",
+        "--delete-branch",
+        "--match-head-commit",
+        sha,
+      ],
       { stdio: "inherit" },
     );
     if (r.status === 0) {
@@ -808,7 +900,10 @@ function mergeOrWait(url: string, issueNumber: number, comment: boolean): boolea
   spawnSync("gh", ["pr", "edit", url, "--add-label", "needs-validation"], {
     stdio: "inherit",
   });
-  if (comment && deduper.shouldSend("pr_comment", `${issueNumber}:${sha}:${gate.note}`))
+  if (
+    comment &&
+    deduper.shouldSend("pr_comment", `${issueNumber}:${sha}:${gate.note}`)
+  )
     spawnSync(
       "gh",
       [
@@ -845,12 +940,14 @@ async function waitCiWithFixes(
     console.log(`CI failed for ${url}. Fixer attempt ${attempt + 1}.`);
     spawnSync("git", ["fetch", "origin", branch]);
     spawnSync("git", ["branch", "-f", branch, `origin/${branch}`]);
-    const fixBox = await createBox(() => sandcastle.createSandbox({
-      branch,
-      baseBranch: `origin/${BASE_BRANCH}`,
-      sandbox: podman({ imageName: IMAGE }),
-      hooks,
-    }));
+    const fixBox = await createBox(() =>
+      sandcastle.createSandbox({
+        branch,
+        baseBranch: `origin/${BASE_BRANCH}`,
+        sandbox: podman({ imageName: IMAGE }),
+        hooks,
+      }),
+    );
     try {
       await runPhase(fixBox, {
         name: `ci-fixer-${attempt + 1}`,
@@ -871,7 +968,9 @@ async function waitCiWithFixes(
 // waited for a background check). Commit its uncommitted work on the host, so the reviewer
 // and the checks continue with it. Returns 1 when a commit was made.
 function savedWork(worktree: string, issueNumber: number): number {
-  const dirty = spawnSync("git", ["-C", worktree, "status", "--porcelain"], { encoding: "utf8" }).stdout.trim();
+  const dirty = spawnSync("git", ["-C", worktree, "status", "--porcelain"], {
+    encoding: "utf8",
+  }).stdout.trim();
   if (!dirty) return 0;
   spawnSync("git", ["-C", worktree, "add", "-A"]);
   const r = spawnSync("git", [
@@ -882,12 +981,20 @@ function savedWork(worktree: string, issueNumber: number): number {
     "-m",
     `RALPH: #${issueNumber} work saved by the loop\n\nThe implementer stopped before its commit. The reviewer and the checks continue with this work.`,
   ]);
-  console.log(r.status === 0 ? `Saved the uncommitted work of the implementer for #${issueNumber}.` : `Could not save the uncommitted work for #${issueNumber}.`);
+  console.log(
+    r.status === 0
+      ? `Saved the uncommitted work of the implementer for #${issueNumber}.`
+      : `Could not save the uncommitted work for #${issueNumber}.`,
+  );
   return r.status === 0 ? 1 : 0;
 }
 
 function aheadOfBase(branch: string): number {
-  const r = spawnSync("git", ["rev-list", "--count", `origin/${BASE_BRANCH}..${branch}`], { encoding: "utf8" });
+  const r = spawnSync(
+    "git",
+    ["rev-list", "--count", `origin/${BASE_BRANCH}..${branch}`],
+    { encoding: "utf8" },
+  );
   return Number(r.stdout.trim()) || 0;
 }
 
@@ -906,17 +1013,31 @@ async function giveUp(issueNumber: number, text: string, pr?: string) {
 async function mainLoop(): Promise<void> {
   console.log(`Agent: Claude Code (${CLAUDE_MODEL})`);
   console.log(`Review model: ${REVIEW_MODEL}`);
-  console.log(`Visual judge: ${JUDGE_MODEL}, effort ${effortFor("judge")}, ${JUDGE_ROUNDS} rounds.`);
+  console.log(
+    `Visual judge: ${JUDGE_MODEL}, effort ${effortFor("judge")}, ${JUDGE_ROUNDS} rounds.`,
+  );
   console.log(`Base branch: ${BASE_BRANCH}`);
-  console.log(`AUTO_MERGE=${AUTO_MERGE ? "1" : "0"}. Required jobs: ${REQUIRED_JOBS.join(", ")}. Image: ${IMAGE}.`);
+  console.log(
+    `AUTO_MERGE=${AUTO_MERGE ? "1" : "0"}. Required jobs: ${REQUIRED_JOBS.join(", ")}. Image: ${IMAGE}.`,
+  );
   let iteration = 0;
   while (iteration < MAX_ITERATIONS) {
     sh("git", ["fetch", "origin", BASE_BRANCH]);
     sh("git", ["checkout", "--detach", `origin/${BASE_BRANCH}`]);
     for (const [n, at] of failed) {
       const tries = failedTries.get(n) ?? 0;
-      if (failedRetryDue(at, tries, Date.now(), FAILED_RETRY_HOURS * 3600_000, FAILED_RETRIES)) {
-        console.log(`Issue #${n} failed ${FAILED_RETRY_HOURS} h ago or more: one more try (${tries + 1}/${FAILED_RETRIES}).`);
+      if (
+        failedRetryDue(
+          at,
+          tries,
+          Date.now(),
+          FAILED_RETRY_HOURS * 3600_000,
+          FAILED_RETRIES,
+        )
+      ) {
+        console.log(
+          `Issue #${n} failed ${FAILED_RETRY_HOURS} h ago or more: one more try (${tries + 1}/${FAILED_RETRIES}).`,
+        );
         failedTries.set(n, tries + 1);
         failed.delete(n);
       }
@@ -937,7 +1058,12 @@ async function mainLoop(): Promise<void> {
       }
       const idleKey = `open=${openSandcastleCount()};waiting=${[...waiting].sort().join(",")};failed=${blocked.sort().join(",")}`;
       console.log(`No ready issue (${idleKey}).`);
-      await postEvent("loop_idle", { reason: `no ready issue (${idleKey})` }, idleKey, BLOCKED_REPEAT_HOURS * 3600_000);
+      await postEvent(
+        "loop_idle",
+        { reason: `no ready issue (${idleKey})` },
+        idleKey,
+        BLOCKED_REPEAT_HOURS * 3600_000,
+      );
       // Tomasz can merge a PR or close an issue at any time. Forget the sets and look again.
       waiting.clear();
       idleStatus(`no ready issue; poll every ${IDLE_POLL_MINUTES} min`);
@@ -948,7 +1074,14 @@ async function mainLoop(): Promise<void> {
     currentIssue = issue.number;
 
     const existing = JSON.parse(
-      sh("gh", ["pr", "list", "--state", "open", "--json", "url,headRefName,labels"]),
+      sh("gh", [
+        "pr",
+        "list",
+        "--state",
+        "open",
+        "--json",
+        "url,headRefName,labels",
+      ]),
     ).find((p: { headRefName: string }) =>
       p.headRefName.startsWith(`sandcastle/issue-${issue.number}-`),
     );
@@ -957,40 +1090,59 @@ async function mainLoop(): Promise<void> {
       ? undefined
       : earlierBranchFor(
           issue.number,
-          sh("git", ["ls-remote", "--heads", "origin", `sandcastle/issue-${issue.number}-*`])
+          sh("git", [
+            "ls-remote",
+            "--heads",
+            "origin",
+            `sandcastle/issue-${issue.number}-*`,
+          ])
             .split("\n")
             .map((l) => l.split("\t")[1] ?? ""),
         );
     if (earlier) {
-      console.log(`Issue #${issue.number}: continue on the earlier branch ${earlier}.`);
+      console.log(
+        `Issue #${issue.number}: continue on the earlier branch ${earlier}.`,
+      );
       spawnSync("git", ["fetch", "origin", earlier]);
       spawnSync("git", ["branch", "-f", earlier, `origin/${earlier}`]);
     }
     const branch: string =
-      existing?.headRefName ?? earlier ?? `sandcastle/issue-${issue.number}-${Date.now()}`;
+      existing?.headRefName ??
+      earlier ??
+      `sandcastle/issue-${issue.number}-${Date.now()}`;
     const args = { PROJECT, ISSUE: String(issue.number), BRANCH: branch };
 
     if (existing) {
-      console.log(`Issue #${issue.number}: resume the open PR ${existing.url}.`);
-      const prLabels: string[] = (existing.labels ?? []).map((l: { name: string }) => l.name);
+      console.log(
+        `Issue #${issue.number}: resume the open PR ${existing.url}.`,
+      );
+      const prLabels: string[] = (existing.labels ?? []).map(
+        (l: { name: string }) => l.name,
+      );
       const action = resumeAction(prLabels, visualRetried.has(issue.number));
       let pushed: string | undefined;
       if (action === "wait") {
-        console.log(`PR ${existing.url} has visual-fail; it waits for a human or a loop restart.`);
+        console.log(
+          `PR ${existing.url} has visual-fail; it waits for a human or a loop restart.`,
+        );
         waiting.add(issue.number);
         continue;
       }
       if (action === "visual-retry") {
         visualRetried.add(issue.number);
-        console.log(`PR ${existing.url} has visual-fail: one more judge and fix run.`);
+        console.log(
+          `PR ${existing.url} has visual-fail: one more judge and fix run.`,
+        );
         spawnSync("git", ["fetch", "origin", branch]);
         spawnSync("git", ["branch", "-f", branch, `origin/${branch}`]);
-        const box = await createBox(() => sandcastle.createSandbox({
-          branch,
-          baseBranch: `origin/${BASE_BRANCH}`,
-          sandbox: podman({ imageName: IMAGE }),
-          hooks,
-        }));
+        const box = await createBox(() =>
+          sandcastle.createSandbox({
+            branch,
+            baseBranch: `origin/${BASE_BRANCH}`,
+            sandbox: podman({ imageName: IMAGE }),
+            hooks,
+          }),
+        );
         let v: { passed: boolean; gaps: string[] };
         try {
           v = await visualRounds(box, args, issue.number);
@@ -1000,18 +1152,41 @@ async function mainLoop(): Promise<void> {
         sh("git", ["push", "-f", "origin", branch]);
         pushed = sh("git", ["rev-parse", branch]).trim();
         if (!v.passed || v.gaps.length) {
-          markVisualFail(existing.url, v.passed ? v.gaps : ["the local checks fail after the visual fixes"]);
+          markVisualFail(
+            existing.url,
+            v.passed
+              ? v.gaps
+              : ["the local checks fail after the visual fixes"],
+          );
           waiting.add(issue.number);
           continue;
         }
         spawnSync(
           "gh",
-          ["pr", "edit", existing.url, "--remove-label", "visual-fail", "--remove-label", "needs-validation"],
+          [
+            "pr",
+            "edit",
+            existing.url,
+            "--remove-label",
+            "visual-fail",
+            "--remove-label",
+            "needs-validation",
+          ],
           { stdio: "inherit" },
         );
-        spawnSync("gh", ["pr", "comment", existing.url, "--body", `Visual judge (${JUDGE_MODEL}): PASS on the retry.`], {
-          stdio: "inherit",
-        });
+        spawnSync(
+          "gh",
+          [
+            "pr",
+            "comment",
+            existing.url,
+            "--body",
+            `Visual judge (${JUDGE_MODEL}): PASS on the retry.`,
+          ],
+          {
+            stdio: "inherit",
+          },
+        );
       }
       if (await waitCiWithFixes(existing.url, branch, issue.number, pushed)) {
         if (!mergeOrWait(existing.url, issue.number, true)) {
@@ -1039,12 +1214,14 @@ async function mainLoop(): Promise<void> {
     let passed = false;
     let commits = 0;
     let visualGaps: string[] = [];
-    const sandbox = await createBox(() => sandcastle.createSandbox({
-      branch,
-      baseBranch: `origin/${BASE_BRANCH}`,
-      sandbox: podman({ imageName: IMAGE }),
-      hooks,
-    }));
+    const sandbox = await createBox(() =>
+      sandcastle.createSandbox({
+        branch,
+        baseBranch: `origin/${BASE_BRANCH}`,
+        sandbox: podman({ imageName: IMAGE }),
+        hooks,
+      }),
+    );
     try {
       const implement = await runPhase(sandbox, {
         name: "implementer",
@@ -1064,7 +1241,9 @@ async function mainLoop(): Promise<void> {
         });
         passed = await checksWithFixes(sandbox, args, issue.number, "");
         const changed = (
-          await sandbox.exec(`git diff --name-only origin/${BASE_BRANCH}...HEAD`)
+          await sandbox.exec(
+            `git diff --name-only origin/${BASE_BRANCH}...HEAD`,
+          )
         ).stdout.split("\n");
         const labels = issue.labels.map((l) => l.name);
         if (passed && needsVisualJudge(labels, issue.body ?? "", changed)) {

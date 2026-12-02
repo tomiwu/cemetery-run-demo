@@ -124,7 +124,11 @@ export function limitWait(
   let reset = parseResetAt(text, nowMs);
   // A weekly limit names only the hour of a later day ("resets 5am (UTC)" at 06:56 UTC).
   // A past hour then means a later day, not stale text (2026-11-29).
-  if (reset !== undefined && reset < nowMs - 60_000 && /weekly limit/i.test(text))
+  if (
+    reset !== undefined &&
+    reset < nowMs - 60_000 &&
+    /weekly limit/i.test(text)
+  )
     reset += 24 * 3600_000;
   if (reset === undefined)
     return {
@@ -238,12 +242,12 @@ export const phaseOfName = (name: string, checkLog = ""): Phase =>
     : name.startsWith("judge")
       ? "judge"
       : name === "reviewer"
-      ? "reviewer"
-      : name.startsWith("xtensa-fixer")
-        ? "xtensa-fixer"
-        : isFormatOnlyFailure(checkLog)
-          ? "fixer-format"
-          : "fixer";
+        ? "reviewer"
+        : name.startsWith("xtensa-fixer")
+          ? "xtensa-fixer"
+          : isFormatOnlyFailure(checkLog)
+            ? "fixer-format"
+            : "fixer";
 
 // ---------- Status file (replaces the one-line model file, which stays for old scripts) ----------
 
@@ -320,7 +324,8 @@ export class EventDeduper {
     repeatMs = Number.POSITIVE_INFINITY,
   ): boolean {
     const prev = this.last.get(event);
-    if (prev && prev.key === stateKey && nowMs - prev.at < repeatMs) return false;
+    if (prev && prev.key === stateKey && nowMs - prev.at < repeatMs)
+      return false;
     this.last.set(event, { key: stateKey, at: nowMs });
     return true;
   }
@@ -373,30 +378,71 @@ export function containerNameOf(text: string): string | undefined {
 // rebuild only our own tag when the image is really gone after all retries.
 // ---------------------------------------------------------------------------
 export type ImageCheck = "ok" | "missing" | "transient";
-export function classifyImageCheck(exitCode: number | null, stderr: string): ImageCheck {
+export function classifyImageCheck(
+  exitCode: number | null,
+  stderr: string,
+): ImageCheck {
   if (exitCode === 0) return "ok";
-  if (/image not known|no such image|image not found/i.test(stderr)) return "missing";
+  if (/image not known|no such image|image not found/i.test(stderr))
+    return "missing";
   return "transient";
 }
 
 export const IMAGE_CHECK_RETRIES = 5;
 export type ImageStep = "use" | "wait" | "rebuild" | "give-up";
 // attempt: 0-based number of the check. rebuilt: a rebuild was already tried.
-export function imageRecoveryStep(check: ImageCheck, attempt: number, rebuilt: boolean): ImageStep {
+export function imageRecoveryStep(
+  check: ImageCheck,
+  attempt: number,
+  rebuilt: boolean,
+): ImageStep {
   if (check === "ok") return "use";
   if (attempt + 1 < IMAGE_CHECK_RETRIES) return "wait";
   if (check === "missing" && !rebuilt) return "rebuild";
   return "give-up";
 }
 
-export const IMAGE_CREATE_ERROR = /not found locally|image not known|no such image/i;
+export const IMAGE_CREATE_ERROR =
+  /not found locally|image not known|no such image/i;
+
+// Store health (2026-12-02): after a box reboot, `podman image exists` can still
+// succeed while a layer dir has leftover `diff1` and no `diff`. A later create
+// then fails with "Stat .../overlay/.../diff: no such file". start-loop.sh
+// inspects the image and runs a short `podman run --rm`. Any failure -> rebuild.
+export type StoreHealth = "ok" | "rebuild";
+export function classifyStoreHealth(
+  inspectExit: number | null,
+  runExit: number | null,
+): StoreHealth {
+  return inspectExit === 0 && runExit === 0 ? "ok" : "rebuild";
+}
+
+// Highest priority first, then lowest number. An issue with an open PR comes
+// first, so a restart finishes in-progress work (2026-12-02: #32 is high and
+// was started before the open PR #44 of #11).
+export function compareReadyIssues(
+  a: { number: number; priority: number },
+  b: { number: number; priority: number },
+  openPrIssues: ReadonlySet<number>,
+): number {
+  const ap = openPrIssues.has(a.number) ? 0 : 1;
+  const bp = openPrIssues.has(b.number) ? 0 : 1;
+  return ap - bp || a.priority - b.priority || a.number - b.number;
+}
+
+// Issue number from a Sandcastle branch name, or undefined.
+export function issueFromBranch(name: string): number | undefined {
+  const m = /(?:^|\/)sandcastle\/issue-(\d+)-\d+$/.exec(name);
+  return m ? Number(m[1]) : undefined;
+}
 
 // ---------------------------------------------------------------------------
 // Visual judge (Tomasz, 2026-11-27). A separate read-only agent (JUDGE_MODEL, a
 // thinking model at high effort) compares Playwright screenshots with docs/targets
 // and docs/ref and writes a verdict. The implementer does not judge its own look.
 // ---------------------------------------------------------------------------
-const UI_PATH = /^(src\/render\/|src\/ui\/|src\/.*\.css$|index\.html$|public\/)/;
+const UI_PATH =
+  /^(src\/render\/|src\/ui\/|src\/.*\.css$|index\.html$|public\/)/;
 export function needsVisualJudge(
   labels: readonly string[],
   body: string,
@@ -426,7 +472,11 @@ export function parseJudgeVerdict(text: string): JudgeVerdict {
 
 export type JudgeStep = "pass" | "fix" | "give-up";
 // round: 1-based judge round. A missing verdict counts as a fail (the judge must write it).
-export function judgeNextStep(v: JudgeVerdict, round: number, maxRounds: number): JudgeStep {
+export function judgeNextStep(
+  v: JudgeVerdict,
+  round: number,
+  maxRounds: number,
+): JudgeStep {
   if (v.verdict === "pass") return "pass";
   return round < maxRounds ? "fix" : "give-up";
 }
@@ -451,7 +501,9 @@ export function ciStateOf(
   if (expected && prHead !== expected) return "pending";
   if (runs.length === 0) return "none";
   if (runs.some((r) => r.status !== "completed")) return "pending";
-  return runs.every((r) => r.conclusion === "success" || r.conclusion === "skipped")
+  return runs.every(
+    (r) => r.conclusion === "success" || r.conclusion === "skipped",
+  )
     ? "success"
     : "failure";
 }
@@ -459,7 +511,10 @@ export function ciStateOf(
 // Resume of an open PR (2026-11-27). A PR with the label `visual-fail` must not be merged
 // by the CI path. The loop gives it one new judge/fix run per loop start, then waits.
 export type ResumeAction = "visual-retry" | "wait" | "ci";
-export function resumeAction(labels: readonly string[], retriedThisRun: boolean): ResumeAction {
+export function resumeAction(
+  labels: readonly string[],
+  retriedThisRun: boolean,
+): ResumeAction {
   if (!labels.includes("visual-fail")) return "ci";
   return retriedThisRun ? "wait" : "visual-retry";
 }
