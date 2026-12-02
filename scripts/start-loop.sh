@@ -4,7 +4,9 @@
 #   pid    /tmp/cemetery-run-demo-loop.pid
 #   status /tmp/cemetery-run-demo-loop.status.json (phase, lastOutputAt)
 #   log    <repo>/.sandcastle/logs/loop.log (appended; agent logs are in the same folder)
-# Image: localhost/sandcastle:cemetery-run-demo. This script does not build the image.
+# Image: localhost/sandcastle:cemetery-run-demo. After a reboot, this script checks that
+# the image can run (inspect + a short podman run). If the store is damaged, it rebuilds
+# only our image in our store.
 #
 # Secrets (directory /workspace/cemetery-run-demo-secrets, mode 700, never in git):
 #   gh-pat               fine-grained PAT; written to GH_TOKEN for the host and the containers
@@ -37,21 +39,46 @@ if [ "$PODMAN_STORE" != "shared" ]; then
 # Own XDG runtime dir (2026-11-27 14:40): the shared /tmp/xdg-runtime-* dir was recreated and
 # lost libpod/tmp/pause.pid, so every rootless podman call failed. Our own dir keeps our pause
 # process and crun state apart from other projects.
+# After a reboot the systemd user bus can be down; crun then fails with an sd-bus error.
+# cgroupfs does not use systemd (2026-12-02).
 export XDG_RUNTIME_DIR=/tmp/${NAME}-podman/xdg
 mkdir -p "\$XDG_RUNTIME_DIR/libpod/tmp" && chmod 700 "\$XDG_RUNTIME_DIR"
-exec /usr/bin/podman --root "$PODMAN_STORE/graph" --runroot /tmp/${NAME}-podman/run --tmpdir /tmp/${NAME}-podman/tmp "\$@"
+exec /usr/bin/podman --cgroup-manager=cgroupfs --root "$PODMAN_STORE/graph" --runroot /tmp/${NAME}-podman/run --tmpdir /tmp/${NAME}-podman/tmp "\$@"
 EOF
   chmod 755 "$PODMAN_STORE/bin/podman"
   export PATH="$PODMAN_STORE/bin:$PATH"
 fi
 cd "$DIR"
 mkdir -p .sandcastle/logs
-if ! podman image exists "$IMAGE"; then
+# A reboot can leave overlay dirs with `diff1` and no `diff`. Restore those first
+# (our graph only). Then inspect and run a short container. Rebuild if that fails.
+if [ "$PODMAN_STORE" != "shared" ] && [ -d "$PODMAN_STORE/graph/overlay" ]; then
+  for layer in "$PODMAN_STORE/graph/overlay"/*; do
+    [ -d "$layer/diff1" ] && [ ! -d "$layer/diff" ] && mv "$layer/diff1" "$layer/diff"
+  done
+fi
+image_runnable() {
+  podman image inspect "$IMAGE" >/dev/null 2>&1 &&
+    podman run --rm --entrypoint true "$IMAGE" >/dev/null 2>&1
+}
+rebuild_our_image() {
   free_gb=$(df -BG --output=avail "$DIR" | tail -1 | tr -dc '0-9')
-  [ "${free_gb:-0}" -ge 6 ] || { echo "image missing: $IMAGE and only ${free_gb} GB free" >&2; exit 1; }
-  echo "image missing: build $IMAGE from .sandcastle/Containerfile (${free_gb} GB free)"
+  [ "${free_gb:-0}" -ge 6 ] || { echo "image rebuild needed: $IMAGE and only ${free_gb} GB free" >&2; exit 1; }
+  echo "image damaged or missing: rebuild $IMAGE in our store only (${free_gb} GB free)"
+  # Only our store: the wrapper on PATH sets --root to $PODMAN_STORE/graph.
+  podman rm -af >/dev/null 2>&1 || true
+  podman rmi -f "$IMAGE" >/dev/null 2>&1 || true
+  if [ "$PODMAN_STORE" != "shared" ] && podman image inspect "$IMAGE" >/dev/null 2>&1; then
+    # rmi could not drop a broken tag. Reset only our graph (keep bin/ and storage.conf).
+    rm -rf "$PODMAN_STORE/graph"
+    mkdir -p "$PODMAN_STORE/graph"
+  fi
   podman build -t "$IMAGE" -f .sandcastle/Containerfile .sandcastle >> .sandcastle/logs/image-build.log 2>&1 \
     || { echo "image build failed: see .sandcastle/logs/image-build.log" >&2; exit 1; }
+}
+if ! image_runnable; then
+  rebuild_our_image
+  image_runnable || { echo "image still not runnable after rebuild: $IMAGE" >&2; exit 1; }
 fi
 # A box replace can remove .sandcastle/node_modules: install the orchestrator packages again.
 [ -x .sandcastle/node_modules/.bin/tsx ] || (cd .sandcastle && npm ci --no-audit --no-fund >/dev/null)
