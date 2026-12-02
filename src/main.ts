@@ -171,11 +171,12 @@ function sampleQuality(time: number): void {
   let changed = false;
   if (simulatedFps !== null) {
     // The sampler sees frames of 1 / fps over the real time that passed.
-    const count = Math.max(1, Math.round(elapsed * simulatedFps));
+    const span = Math.max(elapsed, 0);
+    const count = Math.max(1, Math.round(span * simulatedFps));
     for (let i = 1; i <= count; i += 1) {
       const change = quality.sample(
         1 / simulatedFps,
-        previous + (elapsed * i) / count,
+        previous + (span * i) / count,
       );
       changed ||= change !== null;
     }
@@ -265,7 +266,7 @@ if (query.get("test") === "1") {
     simulateFps: (fps) => {
       simulatedFps = fps;
       // Count the time from now: a slow frame must not delay the first sample.
-      lastSampleTime = performance.now();
+      lastSampleTime = performance.now() / 1000;
       quality.reset();
     },
     score: () => world.score,
