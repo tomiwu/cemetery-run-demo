@@ -120,7 +120,7 @@ function clouds(): Mesh {
     new MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.4,
       depthWrite: false,
       fog: false,
     }),
@@ -210,13 +210,13 @@ export function createIntroScene(): IntroScene {
 
   // Many small candle lights: instanced emissive points and soft halos. No real lights.
   const flames = new InstancedMesh(
-    new SphereGeometry(0.17, 6, 4),
+    new SphereGeometry(0.3, 6, 4),
     new MeshBasicMaterial({ color: PALETTE.candle }),
     candles.length,
   );
   flames.name = "candles";
   const halos = new InstancedMesh(
-    new SphereGeometry(0.5, 8, 6),
+    new SphereGeometry(0.9, 8, 6),
     new MeshBasicMaterial({
       color: PALETTE.candleGlow,
       transparent: true,

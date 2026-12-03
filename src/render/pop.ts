@@ -1,4 +1,6 @@
 import {
+  BufferAttribute,
+  BufferGeometry,
   Color,
   DynamicDrawUsage,
   Euler,
@@ -7,7 +9,11 @@ import {
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
+  PerspectiveCamera,
+  Points,
   Quaternion,
+  ShaderMaterial,
+  Vector2,
   Vector3,
 } from "three";
 import { CONFIG } from "../config";
@@ -138,6 +144,109 @@ interface Slot {
   age: number;
 }
 
+/** Soft dust clouds: round alpha points that grow and fade out. */
+const DUST_COLOR = "#D9CDB4";
+const DUST_SECONDS = 0.6;
+const DUST_PER_BURST = 5;
+/** Diameter of a puff at the end, in metres. The first pieces were about 0.3 m: this is 3 times more. */
+const DUST_SIZE = 1.6;
+
+function createDust(): {
+  points: Points;
+  puff: (x: number, z: number) => void;
+  update: (dt: number) => void;
+} {
+  const count = CONFIG.pop.maxBursts * DUST_PER_BURST;
+  const geometry = new BufferGeometry();
+  const positions = new Float32Array(count * 3);
+  const ages = new Float32Array(count).fill(-1);
+  const velocity = new Float32Array(count * 3);
+  geometry.setAttribute("position", new BufferAttribute(positions, 3));
+  geometry.setAttribute("age", new BufferAttribute(ages, 1));
+  const material = new ShaderMaterial({
+    uniforms: {
+      color: { value: new Color(DUST_COLOR) },
+      pixelScale: { value: 600 },
+      size: { value: DUST_SIZE },
+      life: { value: DUST_SECONDS },
+    },
+    vertexShader: `
+      attribute float age;
+      uniform float pixelScale;
+      uniform float size;
+      uniform float life;
+      varying float vFade;
+      void main() {
+        float k = clamp(age / life, 0.0, 1.0);
+        vFade = age < 0.0 ? 0.0 : (1.0 - k) * min(1.0, k * 8.0 + 0.3);
+        vec4 view = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = size * (0.45 + 0.55 * sqrt(k)) * pixelScale / max(-view.z, 0.1);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 color;
+      varying float vFade;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        float alpha = (1.0 - smoothstep(0.2, 1.0, d)) * vFade * 0.75;
+        if (alpha <= 0.003) discard;
+        gl_FragColor = vec4(color, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+  });
+  const points = new Points(geometry, material);
+  points.name = "pop-dust";
+  points.frustumCulled = false;
+  points.renderOrder = 3;
+  points.onBeforeRender = (renderer, _scene, camera) => {
+    const height = renderer.getDrawingBufferSize(sizeScratch).y;
+    const fov = camera instanceof PerspectiveCamera ? camera.fov : 50;
+    (material.uniforms["pixelScale"] as { value: number }).value =
+      height / (2 * Math.tan((fov * Math.PI) / 360));
+  };
+  let next = 0;
+  return {
+    points,
+    puff(x, z) {
+      for (let i = 0; i < DUST_PER_BURST; i += 1) {
+        const slot = next;
+        next = (next + 1) % count;
+        const angle = (i / DUST_PER_BURST) * Math.PI * 2 + x * 3.1 + z * 1.7;
+        positions[slot * 3] = x + Math.sin(angle) * 0.25;
+        positions[slot * 3 + 1] = 0.5 + (i % 2) * 0.2;
+        positions[slot * 3 + 2] = z + Math.cos(angle) * 0.25;
+        velocity[slot * 3] = Math.sin(angle) * 0.9;
+        velocity[slot * 3 + 1] = 0.5;
+        velocity[slot * 3 + 2] = Math.cos(angle) * 0.9;
+        ages[slot] = 0;
+      }
+    },
+    update(dt) {
+      for (let i = 0; i < count; i += 1) {
+        const age = ages[i] ?? -1;
+        if (age < 0) {
+          continue;
+        }
+        const now = age + dt;
+        ages[i] = now >= DUST_SECONDS ? -1 : now;
+        positions[i * 3] =
+          (positions[i * 3] ?? 0) + (velocity[i * 3] ?? 0) * dt;
+        positions[i * 3 + 1] =
+          (positions[i * 3 + 1] ?? 0) + (velocity[i * 3 + 1] ?? 0) * dt;
+        positions[i * 3 + 2] =
+          (positions[i * 3 + 2] ?? 0) + (velocity[i * 3 + 2] ?? 0) * dt;
+      }
+      geometry.getAttribute("position").needsUpdate = true;
+      geometry.getAttribute("age").needsUpdate = true;
+    },
+  };
+}
+
+const sizeScratch = new Vector2();
+
 export function createPopLayer(seed: number): PopLayer {
   const group = new Group();
   group.name = "pop";
@@ -153,6 +262,8 @@ export function createPopLayer(seed: number): PopLayer {
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   mesh.frustumCulled = false;
   group.add(mesh);
+  const dust = createDust();
+  group.add(dust.points);
 
   const slots: Slot[] = Array.from({ length: size }, () => ({
     piece: null,
@@ -166,7 +277,7 @@ export function createPopLayer(seed: number): PopLayer {
   }
 
   const random = createRandom(seed);
-  const squashing: { zombie: Zombie; age: number }[] = [];
+  /** The zombie mesh is hidden at the first frame of the pop: nothing squashes. */
   const squashList: Squashed[] = [];
   const matrix = new Matrix4();
   const place = new Vector3();
@@ -175,11 +286,11 @@ export function createPopLayer(seed: number): PopLayer {
   const scale = new Vector3();
 
   function hit(zombie: Zombie): void {
-    squashing.push({ zombie, age: 0 });
     burstAt(zombie.x, zombie.z);
   }
 
   function burstAt(x: number, z: number): void {
+    dust.puff(x, z);
     const burst = makeBurst(x, z, random);
     let next = 0;
     for (const [index, slot] of slots.entries()) {
@@ -202,23 +313,7 @@ export function createPopLayer(seed: number): PopLayer {
 
   function update(frameSeconds: number): void {
     const dt = Math.min(Math.max(frameSeconds, 0), 0.1);
-    for (let i = squashing.length - 1; i >= 0; i -= 1) {
-      const entry = squashing[i];
-      if (entry === undefined) {
-        continue;
-      }
-      entry.age += dt;
-      if (squashAt(entry.age) === null) {
-        squashing.splice(i, 1);
-      }
-    }
-    squashList.length = 0;
-    for (const entry of squashing) {
-      squashList.push({
-        zombie: entry.zombie,
-        squash: squashAt(entry.age) ?? 1,
-      });
-    }
+    dust.update(dt);
 
     let active = false;
     for (const [index, slot] of slots.entries()) {

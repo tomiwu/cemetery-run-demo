@@ -187,7 +187,12 @@ export function roadGeometry(): BufferGeometry {
     height: (x, z) => heightAt(x, z) + 0.05,
     color: (u, z) => {
       const rut = Math.abs(u);
-      const lit = mixColor(PALETTE.pathShadow, PALETTE.pathRut, 1 - rut ** 2);
+      // Pale dirt (#6B5A45) in the middle: warm, not grey.
+      const lit = mixColor(
+        PALETTE.pathShadow,
+        PALETTE.pathLit,
+        0.55 + 0.45 * (1 - rut ** 2),
+      );
       const patch = 0.5 + 0.5 * Math.sin(z * 0.9 + u * 3);
       lit.lerp(new Color(PALETTE.pathLit), patch * 0.15);
       // The edge fades into the grass.
@@ -216,9 +221,9 @@ export function riverGeometry(): BufferGeometry {
     color: (u, z) => {
       const far = smoothstep(-30, 150, z);
       // Near water is dark blue-grey like the high sky; far water glows like the horizon.
-      const sky = mixColor(PALETTE.skyTop, PALETTE.water, 0.3 + far * 0.7)
+      const sky = mixColor(PALETTE.skyTop, PALETTE.water, 0.6 + far * 0.4)
         .lerp(new Color(PALETTE.horizonGlow), far * 0.75)
-        .multiplyScalar(0.6 + 0.4 * far);
+        .multiplyScalar(0.85 + 0.35 * far);
       const streak = 0.5 + 0.5 * Math.sin(z * 0.35 + u * 2);
       sky.lerp(new Color(PALETTE.horizonGlowLight), streak * 0.18 * far);
       return sky.lerp(

@@ -70,8 +70,8 @@ export const PALETTE = {
   /** Derived: bare earth of the graves. */
   mapEarth: "#4A4034",
   /** Game look pass 2 (derived from the target images): grass, dirt, stone, brick, skin. */
-  grassOlive: "#2D3320",
-  grassOliveLight: "#3A4228",
+  grassOlive: "#2D2A23",
+  grassOliveLight: "#3A3528",
   pathDirt: "#8A6E4B",
   pathDirtLight: "#A88B63",
   pathDirtWarm: "#A8652F",

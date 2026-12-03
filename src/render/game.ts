@@ -44,7 +44,7 @@ import type { QualityTargets } from "./quality";
 
 /** Dusk colours (VISUAL_REFERENCE.md): grass ground, amber glow low in the sky, blue-grey high. */
 const GROUND_COLOR = PALETTE.grassOlive;
-const FOG_COLOR = "#6F5F5E";
+const FOG_COLOR = PALETTE.skyMiddle;
 const MOON_COLOR = PALETTE.moon;
 
 const LOOK_HEIGHT = 0.4;
@@ -112,11 +112,11 @@ export function createGameScene(
   const sky = skyDome(
     new Color(PALETTE.haze),
     new Color(PALETTE.skyTop),
-    0.4,
+    0.22,
     new Color(PALETTE.skyMiddle),
     new Color(PALETTE.horizonGlow),
     // Amber only in the lowest part of the sky, then mauve, then blue-grey.
-    { glow: 0.08, mid: 0.28 },
+    { glow: 0.1, mid: 0.4 },
   );
   scene.add(sky);
 
@@ -178,8 +178,8 @@ export function createGameScene(
     });
   }
   const groundFog = patches(fogSpots, {
-    color: "#8E96A8",
-    opacity: 0.18,
+    color: PALETTE.skyMiddle,
+    opacity: 0.3,
     additive: false,
     power: 1.2,
   });
@@ -342,10 +342,11 @@ export function createGameScene(
   function breakGrave(id: number, x: number, z: number): void {
     graves.breakGrave(id);
     breakLayer.breakAt(x, z);
-    const index = lanterns.findIndex((lantern) => lantern.graveId === id);
-    if (index >= 0) {
-      lanternLayer.extinguish(index);
-    }
+    lanterns.forEach((lantern, index) => {
+      if (lantern.graveId === id) {
+        lanternLayer.extinguish(index);
+      }
+    });
   }
 
   function shake(amplitude: number, seconds: number): void {
