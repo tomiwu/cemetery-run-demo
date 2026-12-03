@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Phone gallery</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 1rem;
+        background: #161513;
+        color: #ede6d6;
+        font-family: system-ui, sans-serif;
+      }
+      h1,
+      h2 {
+        font-weight: 600;
+      }
+      p {
+        color: #b5a993;
+      }
+      .row {
+        display: flex;
+        gap: 0.75rem;
+        overflow-x: auto;
+        align-items: flex-start;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid #3a3734;
+      }
+      figure {
+        margin: 0;
+        flex: 0 0 auto;
+      }
+      figcaption {
+        color: #b5a993;
+        font-size: 0.85rem;
+        margin-top: 0.25rem;
+      }
+      img {
+        display: block;
+        height: 360px;
+        width: auto;
+        background: #242220;
+        border: 1px solid #3a3734;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Phone gallery</h1>
+    <p>
+      Run <code>npm run gallery</code>, then copy the PNG files from
+      <code>test-results/gallery/</code> into this folder (or unpack the
+      <code>e2e-screenshots</code> CI artifact). The PNG files are not
+      committed. See <a href="compare.html">compare.html</a> for the targets.
+    </p>
+    <div id="grid"></div>
+    <script>
+      const devices = [
+        ["pixel7", "Pixel 7"],
+        ["iphone14", "iPhone 14"],
+        ["iphone-se", "iPhone SE (3rd gen)"],
+        ["galaxy-s9plus", "Galaxy S9+"],
+        ["ipad-mini", "iPad Mini"],
+        ["desktop", "Desktop 1280 x 800"],
+        ["iphone14-landscape", "iPhone 14 landscape"],
+      ];
+      const screens = ["intro", "ready", "playing", "pop", "end"];
+      const grid = document.getElementById("grid");
+      for (const [slug, name] of devices) {
+        const title = document.createElement("h2");
+        title.textContent = name;
+        const row = document.createElement("div");
+        row.className = "row";
+        for (const screen of screens) {
+          const figure = document.createElement("figure");
+          const image = document.createElement("img");
+          image.src = `${slug}-${screen}.png`;
+          image.alt = `${name}: ${screen}`;
+          image.loading = "lazy";
+          const caption = document.createElement("figcaption");
+          caption.textContent = screen;
+          figure.append(image, caption);
+          row.append(figure);
+        }
+        grid.append(title, row);
+      }
+    </script>
+  </body>
+</html>

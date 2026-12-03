@@ -18,22 +18,22 @@ export const INTRO_KEYFRAMES: readonly IntroKeyframe[] = [
   {
     t: 0,
     hearse: { x: 0, z: -46, heading: 0 },
-    camera: { x: -4.5, y: 7, z: -55.5 },
+    camera: { x: -6, y: 4.6, z: -53.5 },
   },
   {
     t: 0.3,
     hearse: { x: 0, z: -30, heading: 0 },
-    camera: { x: -4.5, y: 6.6, z: -39.5 },
+    camera: { x: -6, y: 4.4, z: -37.5 },
   },
   {
     t: 0.7,
     hearse: { x: 0, z: -4, heading: 0 },
-    camera: { x: -4.8, y: 5.8, z: -13 },
+    camera: { x: -5.6, y: 4.2, z: -11 },
   },
   {
     t: 0.8,
     hearse: { x: 0, z: 4, heading: 0 },
-    camera: { x: -3.5, y: 4.6, z: -4.5 },
+    camera: { x: -4.2, y: 3.8, z: -3 },
   },
   {
     t: 1,

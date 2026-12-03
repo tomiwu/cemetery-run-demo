@@ -69,8 +69,12 @@ function addStone(
 ): void {
   const at = frame(grave);
   const kind = KINDS[grave.variant % KINDS.length] ?? "round";
-  const tone = mixColor(PALETTE.stoneGrey, PALETTE.stoneBeige, random());
-  tone.multiplyScalar(0.82 + random() * 0.18);
+  const tone = mixColor(
+    PALETTE.headstone,
+    PALETTE.headstoneLight,
+    random() * 0.5,
+  );
+  tone.multiplyScalar(0.9 + random() * 0.15);
   const dark = tone.clone().multiplyScalar(0.8);
   const part = (
     geometry: BufferGeometry,
@@ -247,8 +251,9 @@ export function lanternMeshes(
     items.length,
   );
   const matrix = new Matrix4();
-  const red = new Color(PALETTE.candleRed);
-  const white = new Color(PALETTE.candleWhite);
+  // All glass is amber (the warm candle colour). The flagged ones are a little deeper.
+  const red = new Color(PALETTE.candle).multiplyScalar(0.8);
+  const white = new Color(PALETTE.candle);
   items.forEach((item, index) => {
     matrix.makeScale(item.size, item.size, item.size);
     matrix.setPosition(item.x, 0, item.z);
@@ -272,13 +277,13 @@ export function lanternMeshes(
       x: item.x,
       y: 0.04,
       z: item.z,
-      size: 1.2,
+      size: 2.4,
     }));
     const pool = patches(pools, {
       color: PALETTE.candleGlow,
-      opacity: 0.5,
+      opacity: 0.85,
       additive: true,
-      power: 2.2,
+      power: 1.8,
     });
     pool.name = "candle-pools";
     group.add(pool);
@@ -447,6 +452,20 @@ export function buildGraves(
     const spot = lanternSpot(grave, random);
     if (spot !== null) {
       lanterns.push({ ...spot, size: 1.15, graveId: grave.id });
+      // A second candle on the other side of the grave: more warm points in each row.
+      const place = frame(grave);
+      const left = place(-0.62, 0.55);
+      const right = place(0.62, 0.55);
+      const near = (a: { x: number; z: number }): number =>
+        Math.hypot(a.x - spot.x, a.z - spot.z);
+      const other = near(left) > near(right) ? left : right;
+      lanterns.push({
+        x: other.x,
+        z: other.z,
+        red: !spot.red,
+        size: 1.15,
+        graveId: grave.id,
+      });
     }
   }
   const stoneGeometry = batch.build();

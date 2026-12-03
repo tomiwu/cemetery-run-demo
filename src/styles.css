@@ -77,6 +77,15 @@ canvas {
   letter-spacing: 0.04em;
 }
 
+/* Landscape: the skip hint moves to the bottom right, so it does not cover the hearse. */
+@media (min-aspect-ratio: 8/5) {
+  .screen-intro {
+    align-items: flex-end;
+    padding-right: calc(1.2rem + env(safe-area-inset-right));
+    padding-bottom: calc(0.8rem + env(safe-area-inset-bottom));
+  }
+}
+
 .screen-ready {
   justify-content: flex-end;
   gap: 0.6rem;
@@ -172,13 +181,20 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: calc(0.9rem + env(safe-area-inset-top))
+    calc(1rem + env(safe-area-inset-right)) 0
+    calc(1rem + env(safe-area-inset-left));
 }
 
 .hud-score {
-  position: absolute;
-  top: calc(0.9rem + env(safe-area-inset-top));
-  left: 0;
-  right: 0;
+  grid-column: 2;
+  min-width: 0;
   text-align: center;
   margin: 0;
   font-family: var(--font-text);
@@ -194,13 +210,13 @@ body {
 /* HUD: the timer top left, the score top centre, the coffin icon top right. */
 .hud-time,
 .hud-coffin {
-  position: absolute;
-  top: calc(0.9rem + env(safe-area-inset-top));
   margin: 0;
 }
 
 .hud-time {
-  left: calc(1rem + env(safe-area-inset-left));
+  grid-column: 1;
+  justify-self: start;
+  min-width: 0;
   font-family: var(--font-text);
   font-size: clamp(1.3rem, 5.4vw, 2rem);
   font-weight: 800;
@@ -212,6 +228,9 @@ body {
 }
 
 .hud-coffin {
+  /* Out of the flow, so the time and the inside counter have the same width and the score stays at the centre. */
+  position: absolute;
+  top: calc(0.9rem + env(safe-area-inset-top));
   right: calc(1rem + env(safe-area-inset-right));
   width: 2.1rem;
   height: 2.1rem;
@@ -220,9 +239,11 @@ body {
 
 /* The inside counter: three zombie head slots left of the coffin icon. It blinks at two. */
 .hud-inside {
-  position: absolute;
-  top: calc(0.9rem + env(safe-area-inset-top));
-  right: calc(3.6rem + env(safe-area-inset-right));
+  grid-column: 3;
+  min-width: 0;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  margin-right: calc(2.1rem + 8px);
   display: flex;
   gap: 0.2rem;
   height: 2.1rem;
@@ -468,4 +489,123 @@ body {
     monospace;
   pointer-events: none;
   white-space: pre;
+}
+
+/* HUD text gets a dark backing (#161513 at 50%), so it stays clear over the scene and the arrow. */
+.hud-score,
+.hud-time {
+  background: rgb(22 21 19 / 0.5);
+  border-radius: 0.5rem;
+  padding: 0.05em 0.5em;
+}
+
+.hud-score {
+  white-space: nowrap;
+}
+
+/* Narrow phones: smaller HUD text and slot icons, so no two HUD parts overlap. */
+@media (max-width: 359px) {
+  .hud {
+    gap: 4px;
+  }
+
+  .hud-score,
+  .hud-time {
+    font-size: clamp(18px, 6vw, 28px);
+    padding: 0.05em 0.3em;
+  }
+
+  .hud-inside {
+    margin-right: calc(1.7rem + 4px);
+    gap: 4px;
+  }
+
+  .inside-slot {
+    width: 18px;
+    height: 18px;
+  }
+
+  .hud-coffin {
+    width: 1.7rem;
+    height: 1.7rem;
+  }
+}
+
+/* The end screen: the card stays high, and the scene shows clearly below it. */
+.screen-end {
+  justify-content: flex-start;
+  padding-top: calc(11vh + env(safe-area-inset-top));
+  background:
+    radial-gradient(
+      ellipse 60% 22% at 50% 14%,
+      rgb(240 190 110 / 0.75) 0%,
+      rgb(224 162 74 / 0.35) 45%,
+      rgb(224 162 74 / 0) 100%
+    ),
+    linear-gradient(
+      to bottom,
+      rgb(60 63 78 / 0.7) 0%,
+      rgb(114 99 102 / 0.4) 30%,
+      rgb(210 143 84 / 0.12) 55%,
+      rgb(22 21 19 / 0) 70%
+    );
+}
+
+.end-card {
+  margin-top: 0;
+}
+
+/* Landscape phones: a small title and button in the bottom third, so the gate and hearse show. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .screen-ready {
+    gap: 0.2rem;
+    padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+    background: linear-gradient(
+      to bottom,
+      rgb(22 21 19 / 0) 0%,
+      rgb(22 21 19 / 0) 62%,
+      rgb(22 21 19 / 0.85) 70%,
+      rgb(22 21 19 / 0.94) 100%
+    );
+  }
+
+  .title {
+    font-size: 9vh;
+    line-height: 1;
+  }
+
+  .start {
+    margin: 0.2rem 0 0;
+    padding: 0.35rem 1.4rem;
+    font-size: 1rem;
+  }
+
+  .hint {
+    font-size: 0.8rem;
+  }
+
+  .screen-end {
+    padding-top: 17vh;
+  }
+
+  .end-card {
+    width: min(70vw, 30rem);
+    padding: 0.7rem 1.2rem 0.8rem;
+  }
+
+  .end-title {
+    margin-bottom: 0.4rem;
+    font-size: 8vh;
+  }
+
+  .end-line {
+    margin: 0.2rem 0;
+    font-size: 1rem;
+  }
+
+  .play-again {
+    margin-top: 0.6rem;
+    padding: 0.5rem 1rem;
+    font-size: 1.05rem;
+  }
 }

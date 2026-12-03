@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const URL = "http://localhost:4173/cemetery-run-demo/";
+const GALLERY = "**/gallery.spec.ts";
 const isCI = process.env["CI"] !== undefined && process.env["CI"] !== "";
 
 const iphone = { ...devices["iPhone 14"], browserName: "chromium" as const };
@@ -39,12 +40,15 @@ export default defineConfig({
       ],
     },
   },
+  // The gallery spec makes its own contexts for seven devices: only the `gallery` project runs it.
   projects: [
-    { name: "pixel7", use: { ...devices["Pixel 7"] } },
-    { name: "iphone14", use: iphone },
+    { name: "pixel7", testIgnore: GALLERY, use: { ...devices["Pixel 7"] } },
+    { name: "iphone14", testIgnore: GALLERY, use: iphone },
     {
       name: "desktop",
+      testIgnore: GALLERY,
       use: { browserName: "chromium", viewport: { width: 1280, height: 800 } },
     },
+    { name: "gallery", testMatch: GALLERY, use: { browserName: "chromium" } },
   ],
 });

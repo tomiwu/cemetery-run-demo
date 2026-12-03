@@ -64,6 +64,8 @@ test("a slow frame rate lowers the quality level within 3 s", async ({
 test("the level goes down to low, then stays low at a fast frame rate after 2 drops", async ({
   page,
 }, testInfo) => {
+  // Software WebGL can be slow to give a frame for the screenshot: the test limit must be longer than the screenshot limit.
+  test.setTimeout(120_000);
   const problems = problemsOf(page);
   await startGame(page);
   await page.evaluate(() => window.__game?.simulateFps(20));

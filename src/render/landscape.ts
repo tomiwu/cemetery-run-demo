@@ -53,7 +53,12 @@ export function pathColor(k: number): Color {
 
 /** Dark olive grass colour at `k` (0..1). */
 export function grassColor(k: number): Color {
-  return mixColor(PALETTE.grassOlive, PALETTE.grassOliveLight, k);
+  // Green-brown noise: from the dark olive (#2B3020) to the light brown (#3A3526).
+  return mixColor(
+    PALETTE.foliageDark,
+    PALETTE.grassOliveLight,
+    0.3 + k * 0.5,
+  ).lerp(new Color(PALETTE.grassOlive), 0.5);
 }
 
 const GRID = 0.75;
