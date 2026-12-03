@@ -6,6 +6,10 @@ export const PALETTE = {
   skyTop: "#3C3F4E",
   skyMiddle: "#726366",
   water: "#726366",
+  /** Derived: dark glossy river base, and the dark river banks. */
+  riverDeep: "#4A4045",
+  riverBank: "#302C23",
+  reed: "#5A5A32",
   horizonGlow: "#D28F54",
   horizonGlowWarm: "#E0A24A",
   horizonGlowLight: "#EBAA57",
@@ -28,7 +32,8 @@ export const PALETTE = {
   /** Pop effect pieces: ochre dust, brown earth, dry leaf (no red). */
   popDust: "#B5A993",
   popEarth: "#6B4E2E",
-  popLeaf: "#C07A2C",
+  popLeaf: "#B5652A",
+  popLeafLight: "#D28F54",
   hearseBody: "#0E0E0F",
   hearseHighlight: "#5A5354",
   /** Derived: paint colour of the game hearse. It is lighter, so the sky shows on the roof. */

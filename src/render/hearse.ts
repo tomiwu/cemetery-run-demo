@@ -68,10 +68,11 @@ const FRONT_FACE = HALF_LENGTH + BEVEL;
 const BODY_PROFILE: readonly Point[] = [
   [-HALF_LENGTH, 0.42],
   [HALF_LENGTH, 0.42],
-  [HALF_LENGTH, 0.78],
-  [HALF_LENGTH - 0.12, 0.9],
-  [1.35, 0.98],
-  [0.5, 1.5],
+  [HALF_LENGTH, 0.74],
+  [HALF_LENGTH - 0.04, 0.85],
+  [HALF_LENGTH - 0.16, 0.92],
+  [1.45, 0.98],
+  [0.3, 1.5],
   [-0.1, 1.53],
   [-1.2, 1.58],
   [-HALF_LENGTH + 0.08, 1.59],
@@ -80,8 +81,8 @@ const BODY_PROFILE: readonly Point[] = [
 
 /** Side windows as (z, y) points: front door, rear door, long rear window. */
 const FRONT_WINDOW: readonly Point[] = [
-  [0.99, 1.12],
-  [0.4, 1.47],
+  [1.0, 1.12],
+  [0.42, 1.47],
   [-0.5, 1.48],
   [-0.5, 1.12],
 ];
@@ -366,8 +367,8 @@ function rearSurround(
 
 /** The windscreen: a slanted quad across the car, on the raked line of the body. */
 function windscreenGeometry(): BufferGeometry {
-  const base = BODY_PROFILE[4];
-  const roof = BODY_PROFILE[5];
+  const base = BODY_PROFILE[5];
+  const roof = BODY_PROFILE[6];
   if (base === undefined || roof === undefined) {
     throw new Error("The body profile is too short.");
   }
@@ -626,7 +627,7 @@ export function buildHearse(): HearseModel {
 
   // Wide warm headlights at the front, large dark red tail lights at the back.
   const front = new Mesh(
-    mergePlain([-1, 1].map((side) => box(0.5, 0.12, 0.05, side * 0.66, 0, 0))),
+    mergePlain([-1, 1].map((side) => box(0.62, 0.08, 0.05, side * 0.63, 0, 0))),
     headlight,
   );
   front.name = "headlight";
@@ -653,7 +654,7 @@ export function buildHearse(): HearseModel {
   }
 
   // One warm cone on the road in front of the hearse.
-  const headlights = new SpotLight(PALETTE.headlight, 420, 34, 0.75, 0.7, 1.4);
+  const headlights = new SpotLight(PALETTE.headlight, 300, 34, 0.75, 0.7, 1.4);
   headlights.name = "headlight-cone";
   headlights.position.set(0, 0.8, HALF_LENGTH - 0.2);
   headlights.target.position.set(0, 0, HALF_LENGTH + 10);

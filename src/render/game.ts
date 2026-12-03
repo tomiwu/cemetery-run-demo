@@ -217,7 +217,7 @@ export function createGameScene(
 
   // Cool blue fill from the sky, a warm ground bounce.
   scene.add(new AmbientLight(0x7a7f9c, 0.8));
-  scene.add(new HemisphereLight(0x8fa0cc, 0x4a3f33, 1.2));
+  scene.add(new HemisphereLight(0x8fa0cc, 0x5a4a38, 1.2));
 
   // Cold moonlight. Only the hearse and the chapel cast a shadow.
   const moon = new DirectionalLight(MOON_COLOR, 1.3);

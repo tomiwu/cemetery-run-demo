@@ -17,6 +17,7 @@ import {
   SphereGeometry,
   Vector3,
   AdditiveBlending,
+  ConeGeometry,
 } from "three";
 import { sampleIntro } from "../logic/intro";
 import { addChapel, addGraves, addTrees } from "./cemetery";
@@ -36,7 +37,9 @@ import {
   GATE_Z,
   groundGeometry,
   heightAt,
+  riverCentre,
   riverGeometry,
+  riverHalfWidth,
   roadCentre,
   roadGeometry,
 } from "./terrain";
@@ -129,6 +132,41 @@ function clouds(): Mesh {
   return mesh;
 }
 
+/** A few reeds and stones on both edges of the river. */
+function addRiverEdge(batch: GeometryBatch): void {
+  const random = seeded(41);
+  const reed = new ConeGeometry(0.06, 1, 4);
+  const stone = new SphereGeometry(0.35, 5, 3);
+  for (let z = -100; z < 120; z += 5) {
+    for (const side of [-1, 1]) {
+      const x =
+        riverCentre(z) + side * (riverHalfWidth(z) + 0.1 + random() * 0.6);
+      const y = heightAt(x, z);
+      if (random() < 0.6) {
+        for (let i = 0; i < 4; i += 1) {
+          batch.add(reed, {
+            x: x + (random() - 0.5) * 0.7,
+            y: y + 0.55,
+            z: z + (random() - 0.5) * 0.7,
+            scale: [1, 1.1 + random() * 0.8, 1],
+            lean: (random() - 0.5) * 0.3,
+            color: PALETTE.reed,
+          });
+        }
+      } else {
+        batch.add(stone, {
+          x,
+          y: y + 0.05,
+          z,
+          scale: [1 + random(), 0.6, 1 + random() * 0.6],
+          turn: random() * 3,
+          color: PALETTE.stoneBase,
+        });
+      }
+    }
+  }
+}
+
 export interface IntroScene {
   scene: Scene;
   camera: PerspectiveCamera;
@@ -177,7 +215,11 @@ export function createIntroScene(): IntroScene {
   scene.add(road);
   const river = new Mesh(
     riverGeometry(),
-    new MeshBasicMaterial({ vertexColors: true }),
+    new MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.15,
+      metalness: 0.1,
+    }),
   );
   river.name = "river";
   scene.add(river);
@@ -190,6 +232,7 @@ export function createIntroScene(): IntroScene {
   addGate(scenery, glow);
   addChapel(scenery, glow);
   const candles = addGraves(scenery);
+  addRiverEdge(scenery);
   const buildings = new Mesh(
     scenery.build(),
     new MeshStandardMaterial({
@@ -238,7 +281,10 @@ export function createIntroScene(): IntroScene {
 
   // Light: dim cool sky, a low warm sun at the horizon, a cool fill, one warm lamp at the gate.
   scene.add(new AmbientLight(0x8d86a8, 1.0));
-  scene.add(new HemisphereLight(0xc9b8c0, 0x4a3f33, 1.8));
+  const hemisphere = new HemisphereLight(0xc9b8c0, 0x4a3f33, 1.8);
+  scene.add(hemisphere);
+  const hemiDusk = new Color(0xc9b8c0);
+  const hemiDawn = new Color(PALETTE.horizonGlowWarm);
   const sun = new DirectionalLight(0xffb36b, 1.3);
   sun.position.set(-60, 8, 100);
   scene.add(sun);
@@ -284,9 +330,17 @@ export function createIntroScene(): IntroScene {
       sample.camera.y + ground,
       sample.camera.z,
     );
+    // On a wide landscape screen the target is lower, so the hearse sits higher in the frame.
+    // At the end the light turns to warm dawn, the headlights dim, and the view tilts up so the
+    // hearse, the gate and the chapel sit in the lower third under a golden sky.
+    const dawn = smoothstep(0.8, 1, progress);
+    hemisphere.color.copy(hemiDusk).lerp(hemiDawn, dawn);
+    hemisphere.intensity = 1.8 * (1 + 0.3 * dawn);
+    hearse.headlights.intensity = 170 * (1 - 0.75 * dawn);
     look
-      .set(x, ground + 1.2, z)
+      .set(x, ground + (camera.aspect > 1.6 ? 0.2 : 1.2), z)
       .lerp(LOOK_AHEAD, 0.16 - 0.1 * smoothstep(0.7, 1, progress));
+    look.y += 2 * dawn;
     camera.lookAt(look);
     sky.position.copy(camera.position);
   }

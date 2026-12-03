@@ -261,7 +261,7 @@ export const CONFIG = {
     /** Flight time of the leaves and dust pieces in seconds. */
     burstSeconds: 0.7,
     /** Number of pieces in one burst: least and most. */
-    pieces: { min: 14, max: 20 },
+    pieces: { min: 28, max: 40 },
     /** Bursts that can fly at the same time. The pool has this many times the most pieces. */
     maxBursts: 8,
   },

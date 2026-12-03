@@ -30,9 +30,9 @@ import { PALETTE } from "./palette";
 
 /** Colours of the pieces: ochre dust, brown earth and dry leaves. */
 export const POP_COLORS = [
-  PALETTE.popDust,
-  PALETTE.popEarth,
   PALETTE.popLeaf,
+  PALETTE.popLeafLight,
+  PALETTE.popEarth,
 ] as const;
 
 const GROUND_Y = 0.05;
@@ -70,8 +70,8 @@ export function makeBurst(x: number, z: number, random: () => number): Piece[] {
     const angle = random() * Math.PI * 2;
     const out = 1.6 + random() * 3;
     const vy = 3 + random() * 3;
-    const leaf = i % 3 !== 0;
-    const size = 0.2 + random() * 0.14;
+    // Small thin leaves (about 0.15 m). The soft dust puffs are a separate layer.
+    const size = 0.07 + random() * 0.025;
     pieces.push({
       x,
       z,
@@ -79,14 +79,14 @@ export function makeBurst(x: number, z: number, random: () => number): Piece[] {
       vz: Math.cos(angle) * out,
       vy,
       gravity: (2 * (START_Y + vy * time - GROUND_Y)) / (time * time),
-      spinX: (random() - 0.5) * 14,
-      spinY: (random() - 0.5) * 14,
-      spinZ: (random() - 0.5) * 14,
-      // Leaves are flat and long, dust pieces are small and round.
-      sizeX: leaf ? size * 1.7 : size,
-      sizeY: leaf ? size * 0.25 : size,
-      sizeZ: leaf ? size * 1.1 : size,
-      color: POP_COLORS[i % POP_COLORS.length] ?? PALETTE.popDust,
+      // Fast spin: the leaves flutter.
+      spinX: (random() - 0.5) * 34,
+      spinY: (random() - 0.5) * 34,
+      spinZ: (random() - 0.5) * 34,
+      sizeX: size,
+      sizeY: size * 0.12,
+      sizeZ: size * 0.6,
+      color: POP_COLORS[i % POP_COLORS.length] ?? PALETTE.popLeaf,
     });
   }
   return pieces;
@@ -145,11 +145,11 @@ interface Slot {
 }
 
 /** Soft dust clouds: round alpha points that grow and fade out. */
-const DUST_COLOR = "#D9CDB4";
+const DUST_COLOR = "#D9CBB0";
 const DUST_SECONDS = 0.6;
-const DUST_PER_BURST = 5;
+const DUST_PER_BURST = 7;
 /** Diameter of a puff at the end, in metres. The first pieces were about 0.3 m: this is 3 times more. */
-const DUST_SIZE = 1.6;
+const DUST_SIZE = 1.2;
 
 function createDust(): {
   points: Points;
@@ -181,7 +181,7 @@ function createDust(): {
         vFade = age < 0.0 ? 0.0 : (1.0 - k) * min(1.0, k * 8.0 + 0.3);
         vec4 view = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * view;
-        gl_PointSize = size * (0.45 + 0.55 * sqrt(k)) * pixelScale / max(-view.z, 0.1);
+        gl_PointSize = size * (0.33 + 0.67 * sqrt(k)) * pixelScale / max(-view.z, 0.1);
       }
     `,
     fragmentShader: `
@@ -189,7 +189,7 @@ function createDust(): {
       varying float vFade;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
-        float alpha = (1.0 - smoothstep(0.2, 1.0, d)) * vFade * 0.75;
+        float alpha = (1.0 - smoothstep(0.2, 1.0, d)) * vFade * 0.6;
         if (alpha <= 0.003) discard;
         gl_FragColor = vec4(color, alpha);
       }

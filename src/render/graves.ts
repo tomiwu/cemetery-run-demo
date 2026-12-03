@@ -69,8 +69,12 @@ function addStone(
 ): void {
   const at = frame(grave);
   const kind = KINDS[grave.variant % KINDS.length] ?? "round";
-  const tone = mixColor(PALETTE.stoneGrey, PALETTE.stoneBeige, random());
-  tone.multiplyScalar(0.82 + random() * 0.18);
+  const tone = mixColor(
+    PALETTE.headstone,
+    PALETTE.headstoneLight,
+    random() * 0.5,
+  );
+  tone.multiplyScalar(0.9 + random() * 0.15);
   const dark = tone.clone().multiplyScalar(0.8);
   const part = (
     geometry: BufferGeometry,
@@ -273,7 +277,7 @@ export function lanternMeshes(
       x: item.x,
       y: 0.04,
       z: item.z,
-      size: 1.2,
+      size: 2.4,
     }));
     const pool = patches(pools, {
       color: PALETTE.candleGlow,

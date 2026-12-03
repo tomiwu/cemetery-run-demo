@@ -101,6 +101,21 @@ async function checkHud(page: Page): Promise<void> {
     box.x + box.width <= size.width + 0.5 &&
     box.y + box.height <= size.height + 0.5;
   expect(hud.filter((box) => !inside(box))).toEqual([]);
+  // No two HUD boxes cross each other.
+  const crossing: string[] = [];
+  hud.forEach((a, index) => {
+    hud.slice(index + 1).forEach((b) => {
+      const crosses =
+        a.x < b.x + b.width - 0.5 &&
+        b.x < a.x + a.width - 0.5 &&
+        a.y < b.y + b.height - 0.5 &&
+        b.y < a.y + a.height - 0.5;
+      if (crosses) {
+        crossing.push(`${a.name} / ${b.name}`);
+      }
+    });
+  });
+  expect(crossing).toEqual([]);
   // The mute button comes with the audio issue. Once it is in the page, it must be big enough.
   if (mute !== null) {
     expect(inside(mute)).toBe(true);

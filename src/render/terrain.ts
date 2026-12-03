@@ -22,6 +22,13 @@ export const CEMETERY = {
 const ROAD_WIDTH = 4.6;
 const RIVER_HALF_WIDTH = 4.2;
 
+/** Half width of the river at `z`: it is narrower where it meets the hearse road. */
+export function riverHalfWidth(z: number): number {
+  return (
+    RIVER_HALF_WIDTH * (1 - 0.45 * (1 - smoothstep(0, 45, Math.abs(z + 10))))
+  );
+}
+
 /** Side-to-side offset of the road centre. The road is straight near the gate. */
 export function roadCentre(z: number): number {
   const winding = smoothstep(4, -14, z);
@@ -134,7 +141,7 @@ interface RibbonOptions {
   zFrom: number;
   zTo: number;
   step: number;
-  halfWidth: number;
+  halfWidth: number | ((z: number) => number);
   /** Height of the ribbon at the point. */
   height: (x: number, z: number) => number;
   /** Colour at the side position `u` (-1..1) and the distance `z`. */
@@ -152,7 +159,11 @@ function ribbon(options: RibbonOptions): BufferGeometry {
     const z = options.zFrom + (i * (options.zTo - options.zFrom)) / steps;
     const centre = options.centre(z);
     for (const u of ACROSS) {
-      const x = centre + u * options.halfWidth;
+      const half =
+        typeof options.halfWidth === "number"
+          ? options.halfWidth
+          : options.halfWidth(z);
+      const x = centre + u * half;
       positions.push(x, options.height(x, z), z);
       const color = options.color(u, z);
       colors.push(color.r, color.g, color.b);
@@ -216,19 +227,19 @@ export function riverGeometry(): BufferGeometry {
     zFrom: -130,
     zTo: 170,
     step: 4,
-    halfWidth: RIVER_HALF_WIDTH,
+    halfWidth: riverHalfWidth,
     height: (_x, z) => waterHeight(z),
     color: (u, z) => {
       const far = smoothstep(-30, 150, z);
-      // Near water is dark blue-grey like the high sky; far water glows like the horizon.
-      const sky = mixColor(PALETTE.skyTop, PALETTE.water, 0.6 + far * 0.4)
-        .lerp(new Color(PALETTE.horizonGlow), far * 0.75)
-        .multiplyScalar(0.85 + 0.35 * far);
+      // Dark glossy water (#726366 base), a little sky glow far away, and dark banks.
+      const sky = mixColor(PALETTE.riverDeep, PALETTE.water, 0.45 + far * 0.25)
+        .lerp(new Color(PALETTE.horizonGlow), far * 0.4)
+        .multiplyScalar(0.8 + 0.25 * far);
       const streak = 0.5 + 0.5 * Math.sin(z * 0.35 + u * 2);
-      sky.lerp(new Color(PALETTE.horizonGlowLight), streak * 0.18 * far);
+      sky.lerp(new Color(PALETTE.horizonGlowLight), streak * 0.1 * far);
       return sky.lerp(
-        new Color(PALETTE.foliageDark),
-        smoothstep(0.7, 1, Math.abs(u)) * 0.45,
+        new Color(PALETTE.riverBank),
+        smoothstep(0.55, 0.95, Math.abs(u)) * 0.85,
       );
     },
   });
