@@ -15,6 +15,8 @@ import { placeBox, type PowerUpType } from "./logic/powerups";
 import { createGameScene } from "./render/game";
 import { createIntroScene } from "./render/intro";
 import { createQualityApplier } from "./render/quality";
+import { browserDeps, createAudio, readStoredMuted } from "./audio/audio";
+import { createMuteButton } from "./ui/muteButton";
 import { createDebugOverlay } from "./ui/debugOverlay";
 import { createJoystick } from "./ui/joystick";
 import { edgeArrow } from "./ui/edgeArrow";
@@ -56,6 +58,21 @@ game.loaded
   .catch((error: unknown) => {
     console.error("Cannot load the cemetery.", error);
   });
+// Audio (PRD D12, D17): the first tap or key unlocks it. It never blocks the intro.
+const audio = createAudio(browserDeps(), readStoredMuted());
+const unlockAudio = (): void => {
+  audio.unlock();
+};
+window.addEventListener("pointerup", unlockAudio, {
+  capture: true,
+  once: true,
+});
+window.addEventListener("keydown", unlockAudio, { capture: true, once: true });
+createMuteButton(document.body, audio.muted(), () => {
+  // A tap on the button is a gesture too.
+  audio.unlock();
+  return audio.toggleMute();
+});
 const input = createInput(CONFIG.joystick);
 createJoystick(canvas, input);
 
@@ -102,6 +119,7 @@ function send(event: SessionEvent): void {
       lastBump = null;
     }
     screens.show(state);
+    audio.setScreen(state);
   }
 }
 const screens = createScreens(ui, send);
@@ -260,6 +278,7 @@ if (query.get("test") === "1") {
     },
     zombies: () => world.zombies.map((zombie) => ({ ...zombie })),
     gameLoaded: () => gameLoaded,
+    audio: () => audio.info(),
     drawCalls: () => lastDrawCalls,
     triangles: () => lastTriangles,
     frames: () => drawnFrames,
@@ -407,6 +426,7 @@ function showEvents(current: World): void {
       if (zombie !== undefined) {
         game.pop(zombie);
       }
+      audio.play("pop");
       // A hit shakes the camera. A flame does not: it pops a zombie each step.
       if (event.cause === "hearse") {
         shake(CONFIG.hit.shake.amplitude, CONFIG.hit.shake.seconds);
@@ -424,11 +444,14 @@ function showEvents(current: World): void {
       const { amplitude, maxAmplitude, seconds } = CONFIG.collision.shake;
       shake(Math.min(maxAmplitude, (amplitude * event.impact) / 10), seconds);
       game.puff(event.x, event.z);
+      audio.play("thud");
     } else if (event.type === "graveBroken") {
       game.breakGrave(event.id, event.x, event.z);
+      audio.play("crunch");
       shake(CONFIG.graveHit.shake.amplitude, CONFIG.graveHit.shake.seconds);
     } else if (event.type === "zombieClimbedIn") {
       game.climbIn(event.x, event.z);
+      audio.play("climb");
     } else if (event.type === "zombieThrownOut") {
       game.throwOut(event.x, event.z, event.toX, event.toZ);
       shake(CONFIG.hit.shake.amplitude, CONFIG.hit.shake.seconds);
@@ -436,9 +459,12 @@ function showEvents(current: World): void {
       shake(CONFIG.graveHit.shake.amplitude, CONFIG.graveHit.shake.seconds);
     } else if (event.type === "coffinDelivered") {
       game.delivered(event.graveId);
+      audio.play("chime");
+    } else if (event.type === "coffinLoaded") {
+      audio.play("knock");
     } else if (event.type === "waveStarted") {
       screens.showWave(event.wave);
-    } else if (event.type === "roundEnded") {
+    } else {
       screens.setResult(event.result);
       send("timeUp");
     }

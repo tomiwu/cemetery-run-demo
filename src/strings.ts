@@ -19,6 +19,9 @@ export const STRINGS = {
   powerUpFlame: "Flames",
   powerUpLeft: (name: string, seconds: number): string =>
     `${name}: ${String(seconds)} s left`,
+  /** The mute button (its label says what a tap does). */
+  mute: "Mute",
+  unmute: "Unmute",
   goalChapel: "Go to the chapel",
   goalGrave: "Go to the dug grave",
   /** End screen. */
