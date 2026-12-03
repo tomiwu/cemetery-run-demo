@@ -23,6 +23,3 @@ dist/
 
 # Phone gallery pictures (copied from test-results/gallery/, not committed)
 docs/gallery/*.png
-
-# Phone gallery pictures (copied from test-results/gallery/, not committed)
-docs/gallery/*.png
