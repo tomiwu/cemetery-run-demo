@@ -1,4 +1,5 @@
 import { CONFIG } from "../config";
+import { powerUpSeconds, type ActivePowerUp } from "../logic/powerups";
 import type { RoundResult } from "../logic/round";
 import type { SessionEvent, SessionState } from "../logic/session";
 import { STRINGS } from "../strings";
@@ -18,6 +19,8 @@ export interface Screens {
   setCoffin: (coffin: "atChapel" | "inHearse") => void;
   /** Show the inside counter: the slots of the zombies in the hearse. */
   setInside: (inside: number) => void;
+  /** Show the icon of the active power-up with a ring for its time left. Null hides it. */
+  setPowerUp: (active: ActivePowerUp | null) => void;
   /** Show the edge arrow for the goal. Null hides it (the goal is on the screen). */
   setGoal: (goal: Goal, arrow: EdgeArrow | null) => void;
   /** Show the banner "Wave N" for a wave (0 is the first wave). It goes away by itself. */
@@ -77,6 +80,73 @@ function arrowIcon(): SVGSVGElement {
   shape.setAttribute("d", "M12 2l9 17-9-4-9 4z");
   svg.append(shape);
   return svg;
+}
+
+/** A flame as an SVG icon (the flamethrower). */
+function flameIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "powerup-icon powerup-flame");
+  svg.setAttribute("aria-hidden", "true");
+  const outer = document.createElementNS(SVG, "path");
+  outer.setAttribute("class", "powerup-fill");
+  outer.setAttribute(
+    "d",
+    "M12 2c.6 4 6.5 6.4 6.5 12.4a6.5 6.5 0 0 1-13 0c0-3 1.7-4.8 3-6.9.7 1 1.2 1.9 1.6 3C11.3 8.3 12 5.6 12 2z",
+  );
+  const inner = document.createElementNS(SVG, "path");
+  inner.setAttribute("class", "powerup-core");
+  inner.setAttribute(
+    "d",
+    "M12 12c.3 2 2.8 3 2.8 5.6a2.8 2.8 0 0 1-5.6 0c0-1.5.9-2.2 1.5-3.4.6.4.9.9 1.1 1.4.2-1 .2-2.2.2-3.6z",
+  );
+  svg.append(outer, inner);
+  return svg;
+}
+
+/** A flame-arrow as an SVG icon (the boost): an arrow that points up, with a flame tail. */
+function boostIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "powerup-icon powerup-boost");
+  svg.setAttribute("aria-hidden", "true");
+  const arrow = document.createElementNS(SVG, "path");
+  arrow.setAttribute("class", "powerup-fill");
+  arrow.setAttribute("d", "M12 2l7.5 8.5h-4.6V16H9.1v-5.5H4.5z");
+  const tail = document.createElementNS(SVG, "path");
+  tail.setAttribute("class", "powerup-core");
+  tail.setAttribute(
+    "d",
+    "M12 22.5c-2.4-1.8-3.2-3.5-2.6-5.5.8.7 1.6 1 2.6 1s1.8-.3 2.6-1c.6 2-.2 3.7-2.6 5.5z",
+  );
+  svg.append(arrow, tail);
+  return svg;
+}
+
+/** Radius of the ring in the 48 px box of the power-up icon, and its length. */
+const RING_RADIUS = 21;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+
+/** The ring that shows the time left: a track and an arc that gets shorter. */
+function ringIcon(): { svg: SVGSVGElement; arc: SVGCircleElement } {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 48 48");
+  svg.setAttribute("class", "powerup-ring");
+  svg.setAttribute("aria-hidden", "true");
+  const track = document.createElementNS(SVG, "circle");
+  track.setAttribute("class", "powerup-track");
+  const arc = document.createElementNS(SVG, "circle");
+  arc.setAttribute("class", "powerup-arc");
+  for (const circle of [track, arc]) {
+    circle.setAttribute("cx", "24");
+    circle.setAttribute("cy", "24");
+    circle.setAttribute("r", String(RING_RADIUS));
+  }
+  arc.setAttribute("stroke-dasharray", String(RING_LENGTH));
+  // The arc starts at the top and runs clockwise.
+  arc.setAttribute("transform", "rotate(-90 24 24)");
+  svg.append(track, arc);
+  return { svg, arc };
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -159,7 +229,16 @@ export function createScreens(
     insideBox.append(slot);
     return slot;
   });
-  hud.append(timeText, scoreText, coffin, insideBox, waveText);
+  // The power-up: the icon in a ring that runs down, and the name below. Hidden without a power-up.
+  const powerUpBox = element("div", "hud-powerup");
+  powerUpBox.hidden = true;
+  const ring = ringIcon();
+  const powerUpIcons = { boost: boostIcon(), flame: flameIcon() };
+  const powerUpName = element("span", "powerup-name");
+  const powerUpFace = element("div", "powerup-face");
+  powerUpFace.append(ring.svg, powerUpIcons.boost, powerUpIcons.flame);
+  powerUpBox.append(powerUpFace, powerUpName);
+  hud.append(timeText, scoreText, coffin, insideBox, waveText, powerUpBox);
   const edge = element("div", "edge-arrow");
   edge.hidden = true;
   edge.append(arrowIcon());
@@ -204,6 +283,34 @@ export function createScreens(
     );
   }
   setInside(0);
+  let shownPowerUp = "";
+  function setPowerUp(active: ActivePowerUp | null): void {
+    powerUpBox.hidden = active === null;
+    if (active === null) {
+      shownPowerUp = "";
+      return;
+    }
+    const share = Math.min(
+      1,
+      Math.max(0, active.secondsLeft / powerUpSeconds(active.type)),
+    );
+    const whole = Math.ceil(active.secondsLeft - 1e-9);
+    // The arc length changes with each step: the text and the labels change only with a new second.
+    ring.arc.setAttribute(
+      "stroke-dashoffset",
+      (RING_LENGTH * (1 - share)).toFixed(2),
+    );
+    const key = `${active.type}${String(whole)}`;
+    if (key !== shownPowerUp) {
+      shownPowerUp = key;
+      const name =
+        active.type === "boost" ? STRINGS.powerUpBoost : STRINGS.powerUpFlame;
+      powerUpBox.dataset["type"] = active.type;
+      powerUpName.textContent = name;
+      powerUpBox.setAttribute("aria-label", STRINGS.powerUpLeft(name, whole));
+    }
+  }
+  setPowerUp(null);
   function setGoal(goal: Goal, arrow: EdgeArrow | null): void {
     edge.dataset["goal"] = goal;
     edge.setAttribute(
@@ -236,6 +343,7 @@ export function createScreens(
     setTimeLeft,
     setCoffin,
     setInside,
+    setPowerUp,
     setGoal,
     showWave,
     setResult(value) {

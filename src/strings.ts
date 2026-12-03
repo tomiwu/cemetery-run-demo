@@ -14,6 +14,11 @@ export const STRINGS = {
   /** Screen reader text of the inside counter: how many of the slots hold a zombie. */
   zombiesInside: (inside: number, slots: number): string =>
     `Zombies in the hearse: ${String(inside)} of ${String(slots)}`,
+  /** The power-up icon in the HUD: the name (shown and read aloud) and the time left (read aloud). */
+  powerUpBoost: "Boost",
+  powerUpFlame: "Flames",
+  powerUpLeft: (name: string, seconds: number): string =>
+    `${name}: ${String(seconds)} s left`,
   goalChapel: "Go to the chapel",
   goalGrave: "Go to the dug grave",
   /** End screen. */

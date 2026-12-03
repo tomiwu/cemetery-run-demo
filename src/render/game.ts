@@ -38,6 +38,8 @@ import { createBreakLayer } from "./graveBreak";
 import { createFader } from "./occlusion";
 import { createZombieLayer } from "./zombies";
 import { createClimbLayer } from "./climb";
+import { createPowerUpLayer } from "./powerups";
+import type { PowerUpState } from "../logic/powerups";
 import type { Zombie } from "../logic/zombies";
 import { PALETTE } from "./palette";
 import type { QualityTargets } from "./quality";
@@ -73,7 +75,10 @@ export interface GameScene {
     frameSeconds: number,
     delivery: DeliveryState,
     inside: number,
+    powerUps: PowerUpState,
   ) => void;
+  /** The hearse took a power-up box: a pop of sparkles where the box stood. */
+  boxTaken: (id: number) => void;
   /** A zombie at (x, z) climbs into the hearse: it jumps to the rear door and slides in. */
   climbIn: (x: number, z: number) => void;
   /** A zombie flies out of the rear door at (x, z), lands at (toX, toZ) and pops there. */
@@ -214,6 +219,8 @@ export function createGameScene(
   scene.add(climbLayer.group);
   const breakLayer = createBreakLayer(CONFIG.spawn.seed + 131);
   scene.add(breakLayer.group);
+  const powerUpLayer = createPowerUpLayer(CONFIG.spawn.seed + 151);
+  scene.add(powerUpLayer.group);
 
   // Cool blue fill from the sky, a warm ground bounce.
   scene.add(new AmbientLight(0x7a7f9c, 0.8));
@@ -321,8 +328,10 @@ export function createGameScene(
     frameSeconds: number,
     delivery: DeliveryState,
     inside: number,
+    powerUps: PowerUpState,
   ): void {
     placeHearse(state, frameSeconds);
+    powerUpLayer.update(powerUps.boxes, powerUps.active, state, frameSeconds);
     climbLayer.update(state, inside, frameSeconds);
     deliveryLayer.update(delivery, frameSeconds);
     popLayer.update(frameSeconds);
@@ -395,6 +404,7 @@ export function createGameScene(
     quality: { scene, moon, fog, pointLights },
     loaded,
     update,
+    boxTaken: powerUpLayer.taken,
     delivered: deliveryLayer.delivered,
     pop: popLayer.hit,
     breakGrave,
@@ -403,6 +413,7 @@ export function createGameScene(
       lanternLayer.relight();
       deliveryLayer.reset();
       climbLayer.reset();
+      powerUpLayer.reset();
     },
     climbIn: climbLayer.climbIn,
     throwOut: climbLayer.throwOut,

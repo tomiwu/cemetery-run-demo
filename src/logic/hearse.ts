@@ -33,6 +33,11 @@ export interface HearseConfig {
   readonly maxStepSeconds: number;
   /** Speed loss of the knock-back velocity in m/s^2. Missing means 0 (no knock-back). */
   readonly knockDecay?: number;
+  /**
+   * Drift grip (0..1). With a grip below 1 a turn leaves a short slide: the share `1 - drift` of
+   * the old direction stays as a knock-back velocity. Missing means no drift.
+   */
+  readonly drift?: number;
 }
 
 export function initialHearse(
@@ -95,7 +100,14 @@ export function stepHearse(
     speed = approach(state.speed, 0, cfg.deceleration * dt);
   }
 
-  const knock = state.knock;
+  let knock = state.knock;
+  if (cfg.drift !== undefined && cfg.drift < 1 && heading !== state.heading) {
+    // The velocity follows the new heading only in part: the rest of the old direction slides on.
+    const slide = (1 - cfg.drift) * speed;
+    const slideX = slide * (Math.sin(state.heading) - Math.sin(heading));
+    const slideZ = slide * (Math.cos(state.heading) - Math.cos(heading));
+    knock = { x: (knock?.x ?? 0) + slideX, z: (knock?.z ?? 0) + slideZ };
+  }
   let moveX = Math.sin(heading) * speed;
   let moveZ = Math.cos(heading) * speed;
   let nextKnock: Vec | undefined;

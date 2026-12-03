@@ -36,7 +36,13 @@ describe("resolveHits", () => {
     expect(result.zombies[0]?.state).toBe("popped");
     expect(result.scoreAdded).toBe(CONFIG.score.pop);
     expect(result.events).toEqual([
-      { type: "zombieHit", id: 1, x: REACH - 0.1, z: -OFFSET },
+      {
+        type: "zombieHit",
+        id: 1,
+        x: REACH - 0.1,
+        z: -OFFSET,
+        cause: "hearse",
+      },
     ]);
   });
 

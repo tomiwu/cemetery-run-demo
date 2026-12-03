@@ -11,6 +11,7 @@ import { createRandom } from "./logic/random";
 import { initialState, next, type SessionEvent } from "./logic/session";
 import { waveParams } from "./logic/waves";
 import { createWorld, stepWorld, type World } from "./logic/world";
+import { placeBox, type PowerUpType } from "./logic/powerups";
 import { createGameScene } from "./render/game";
 import { createIntroScene } from "./render/intro";
 import { createQualityApplier } from "./render/quality";
@@ -291,6 +292,25 @@ if (query.get("test") === "1") {
     },
     placeZombieAt: placeZombie,
     inside: () => world.climb.inside,
+    placeBoxAhead: (powerUp: PowerUpType) => {
+      const { x, z, heading } = world.hearse;
+      const ahead = CONFIG.powerUps.aheadDistance;
+      world = {
+        ...world,
+        powerUps: placeBox(
+          world.powerUps,
+          x + Math.sin(heading) * ahead,
+          z + Math.cos(heading) * ahead,
+          powerUp,
+        ),
+      };
+    },
+    powerUp: () => {
+      const active = world.powerUps.active;
+      return active === null
+        ? null
+        : { type: active.type, secondsLeft: active.secondsLeft };
+    },
     zombiesInView: () => {
       game.camera.updateMatrixWorld();
       const point = new Vector3();
@@ -342,6 +362,7 @@ function showHud(current: World): void {
   screens.setTimeLeft(current.round.timeLeft);
   screens.setCoffin(current.delivery.coffin);
   screens.setInside(current.climb.inside);
+  screens.setPowerUp(current.powerUps.active);
 }
 
 const goalPoint = new Vector3();
@@ -386,7 +407,12 @@ function showEvents(current: World): void {
       if (zombie !== undefined) {
         game.pop(zombie);
       }
-      shake(CONFIG.hit.shake.amplitude, CONFIG.hit.shake.seconds);
+      // A hit shakes the camera. A flame does not: it pops a zombie each step.
+      if (event.cause === "hearse") {
+        shake(CONFIG.hit.shake.amplitude, CONFIG.hit.shake.seconds);
+      }
+    } else if (event.type === "boxTaken") {
+      game.boxTaken(event.id);
     } else if (event.type === "bump") {
       bumpCount += 1;
       lastBump = {
@@ -451,6 +477,7 @@ function frame(time: number): void {
       frameSeconds,
       world.delivery,
       world.climb.inside,
+      world.powerUps,
     );
     showGoal(world);
     draw(game.scene, game.camera, time / 1000);

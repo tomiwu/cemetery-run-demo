@@ -3,6 +3,7 @@ import { CONFIG } from "../config";
 import { buildMap } from "./map";
 import { createRandom } from "./random";
 import { pickupZone } from "./delivery";
+import { placeBox } from "./powerups";
 import { waveAt, waveParams } from "./waves";
 import { blocked } from "./zombies";
 import { createWorld, stepWorld, type World } from "./world";
@@ -718,5 +719,181 @@ describe("zombies inside in stepWorld", () => {
       createRandom(2),
     );
     expect(world.delivery.coffin).toBe("inHearse");
+  });
+});
+
+describe("power-ups in the world", () => {
+  /** A world with no zombies, no boxes and one fixed box ahead of the hearse (heading 0). */
+  function withBoxAhead(kind: "boost" | "flame"): World {
+    const base = createWorld(map, createRandom(1));
+    return longRound({
+      ...base,
+      zombies: [],
+      hearse: { x: 0, z: 0, heading: 0, speed: 0 },
+      powerUps: placeBox(
+        { ...base.powerUps, boxes: [], respawns: [] },
+        0,
+        CONFIG.powerUps.aheadDistance,
+        kind,
+      ),
+    });
+  }
+
+  /** A walking zombie at a place. */
+  function addZombie(world: World, x: number, z: number): World {
+    const id = world.nextId;
+    return {
+      ...world,
+      nextId: id + 1,
+      zombies: [
+        ...world.zombies,
+        {
+          id,
+          x,
+          z,
+          heading: 0,
+          speed: 0,
+          state: "walking",
+          side: 0,
+          goalX: x,
+          goalZ: z,
+          goalLeft: 0,
+        },
+      ],
+    };
+  }
+
+  it("starts a round with boxCount boxes and no power-up", () => {
+    const world = createWorld(map, createRandom(1));
+    expect(world.powerUps.boxes).toHaveLength(CONFIG.powerUps.boxCount);
+    expect(world.powerUps.active).toBeNull();
+  });
+
+  it("takes a box in front of the hearse and runs the flame time out", () => {
+    let world = withBoxAhead("flame");
+    const taken: unknown[] = [];
+    for (let i = 0; i < 180 && taken.length === 0; i += 1) {
+      // Input y = -1 asks for heading 0 (+z), where the box stands.
+      world = stepWorld(world, { x: 0, y: -1 }, STEP, createRandom(2));
+      taken.push(...world.events.filter((event) => event.type === "boxTaken"));
+    }
+    expect(taken).toEqual([
+      { type: "boxTaken", id: world.powerUps.nextId - 1, powerUp: "flame" },
+    ]);
+    expect(world.powerUps.active?.type).toBe("flame");
+    world = run(world, CONFIG.powerUps.flame.seconds + 0.2, createRandom(2));
+    expect(world.powerUps.active).toBeNull();
+  });
+
+  it("the flame pops a zombie in the cone without contact, +1, with cause flame", () => {
+    let world = withBoxAhead("flame");
+    world = {
+      ...world,
+      powerUps: {
+        ...world.powerUps,
+        active: { type: "flame", secondsLeft: 3 },
+        boxes: [],
+      },
+    };
+    const muzzle = CONFIG.powerUps.flame.muzzle;
+    world = addZombie(world, 0, muzzle + 2);
+    const zombieId = world.nextId - 1;
+    const scoreBefore = world.score;
+    const poppedBefore = world.popped;
+    world = stepWorld(world, NO_INPUT, STEP, createRandom(2));
+    expect(world.score).toBe(scoreBefore + CONFIG.score.pop);
+    expect(world.popped).toBe(poppedBefore + 1);
+    expect(world.events).toContainEqual({
+      type: "zombieHit",
+      id: zombieId,
+      x: 0,
+      z: muzzle + 2,
+      cause: "flame",
+    });
+    expect(world.zombies.find((z) => z.id === zombieId)?.state).toBe("popped");
+  });
+
+  it("the flame leaves a zombie outside the cone alone", () => {
+    let world = withBoxAhead("flame");
+    world = {
+      ...world,
+      powerUps: {
+        ...world.powerUps,
+        active: { type: "flame", secondsLeft: 3 },
+        boxes: [],
+      },
+    };
+    world = addZombie(world, 6, 3);
+    const before = world.score;
+    world = stepWorld(world, NO_INPUT, STEP, createRandom(2));
+    expect(world.score).toBe(before);
+    expect(
+      world.events.filter((event) => event.type === "zombieHit"),
+    ).toHaveLength(0);
+  });
+
+  it("a boost raises the top speed by topSpeedFactor", () => {
+    const base = withBoxAhead("boost");
+    const plain = run(
+      { ...base, powerUps: { ...base.powerUps, boxes: [] } },
+      3,
+      createRandom(2),
+      { x: 0, y: -1 },
+    );
+    const boosted = run(
+      {
+        ...base,
+        powerUps: {
+          ...base.powerUps,
+          boxes: [],
+          active: { type: "boost", secondsLeft: 9 },
+        },
+      },
+      3,
+      createRandom(2),
+      { x: 0, y: -1 },
+    );
+    expect(plain.hearse.speed).toBeCloseTo(CONFIG.hearse.maxSpeed, 6);
+    expect(boosted.hearse.speed).toBeCloseTo(
+      CONFIG.hearse.maxSpeed * CONFIG.powerUps.boost.topSpeedFactor,
+      6,
+    );
+  });
+
+  it("a boost turns faster than no boost", () => {
+    const base = withBoxAhead("boost");
+    const start = {
+      ...base,
+      powerUps: { ...base.powerUps, boxes: [] },
+      hearse: { x: 0, z: 0, heading: 0, speed: 8 },
+    };
+    const boostedStart = {
+      ...start,
+      powerUps: {
+        ...start.powerUps,
+        active: { type: "boost" as const, secondsLeft: 9 },
+      },
+    };
+    const turn = (world: World): number =>
+      Math.abs(run(world, 0.2, createRandom(2), { x: 1, y: 0 }).hearse.heading);
+    // Input right: a heading of PI/2 is wanted. The boost reaches more of it in the same time.
+    expect(turn(boostedStart)).toBeGreaterThan(turn(start) * 1.3);
+  });
+
+  it("is the same with the same seed", () => {
+    const a = run(
+      longRound(createWorld(map, createRandom(5))),
+      4,
+      createRandom(6),
+      { x: 0, y: -1 },
+    );
+    const b = run(
+      longRound(createWorld(map, createRandom(5))),
+      4,
+      createRandom(6),
+      { x: 0, y: -1 },
+    );
+    expect(a.powerUps).toEqual(b.powerUps);
+    expect(a.score).toBe(b.score);
   });
 });

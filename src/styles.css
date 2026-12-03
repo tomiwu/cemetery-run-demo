@@ -609,3 +609,98 @@ body {
     font-size: 1.05rem;
   }
 }
+
+/* The power-up icon: under the timer, in a ring that runs down. It respects the safe areas. */
+.hud-powerup {
+  position: absolute;
+  top: calc(0.9rem + 3.1rem + env(safe-area-inset-top));
+  left: calc(1rem + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  width: 3.2rem;
+  filter: drop-shadow(0 2px 4px rgb(22 21 19 / 0.8));
+}
+
+.hud-powerup[hidden] {
+  display: none;
+}
+
+.powerup-face {
+  position: relative;
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 50%;
+  background: rgb(22 21 19 / 0.55);
+}
+
+.powerup-ring,
+.powerup-icon {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.powerup-icon {
+  inset: 22%;
+  width: 56%;
+  height: 56%;
+  stroke-linejoin: round;
+  display: none;
+}
+
+.hud-powerup[data-type="boost"] .powerup-boost,
+.hud-powerup[data-type="flame"] .powerup-flame {
+  display: block;
+}
+
+.powerup-track,
+.powerup-arc {
+  fill: none;
+  stroke-width: 4;
+}
+
+.powerup-track {
+  stroke: rgb(237 230 214 / 0.25);
+}
+
+.powerup-arc {
+  stroke: var(--color-accent);
+  stroke-linecap: round;
+}
+
+.powerup-fill {
+  fill: #e8b04a;
+  stroke: #161513;
+  stroke-width: 1.2;
+}
+
+.powerup-core {
+  fill: #f6dc8a;
+  stroke: #161513;
+  stroke-width: 0.8;
+}
+
+.powerup-name {
+  font-family: var(--font-text);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text);
+  text-shadow: 0 1px 4px rgb(22 21 19 / 0.9);
+}
+
+@media (max-width: 359px) {
+  .hud-powerup {
+    top: calc(0.9rem + 2.4rem + env(safe-area-inset-top));
+    width: 2.6rem;
+  }
+
+  .powerup-face {
+    width: 2.6rem;
+    height: 2.6rem;
+  }
+}

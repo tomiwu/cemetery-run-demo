@@ -57,6 +57,46 @@ export const CONFIG = {
     enterArc: 1.1,
     flyArc: 1.8,
   },
+  /**
+   * Mystery power-up boxes (PRD D20, section 3). `boxCount` boxes stand on roads and open grass.
+   * A taken box comes back after `respawnSeconds`. One power-up is active at a time.
+   */
+  powerUps: {
+    boxCount: 3,
+    respawnSeconds: 8,
+    /** Radius in metres of the pick-up circle of a box. */
+    boxRadius: 0.8,
+    /** A box stands at least this far (m) from the hearse start, and from the hearse at a respawn. */
+    startClearance: 6,
+    /** A box stands at least this far (m) from an obstacle and a grave. */
+    obstacleClearance: 1,
+    /** A box stands at least this far (m) from another box. */
+    boxSpacing: 3,
+    /** Test hook: `placeBoxAhead` puts a box this far (m) in front of the hearse. */
+    aheadDistance: 4,
+    /**
+     * Boost: the top speed and the turn rate are multiplied. `driftGrip` (0..1) is the share of the
+     * turn that the velocity follows: the rest of the old direction stays as a short slide.
+     */
+    boost: { seconds: 5, topSpeedFactor: 1.4, turnFactor: 1.5, driftGrip: 0.6 },
+    /**
+     * Flamethrower: each walking zombie in the cone pops. The cone starts `muzzle` m in front of
+     * the hearse middle (the nose), is `range` m long and `halfAngleDeg` wide to each side.
+     */
+    flame: { seconds: 4, range: 5, halfAngleDeg: 25, muzzle: 2.7 },
+    /** Draw: the box is a cube of `size` m. It floats, bobs and turns. */
+    draw: {
+      size: 1.1,
+      floatHeight: 1.1,
+      bobHeight: 0.15,
+      bobSpeed: 2.4,
+      turnSpeed: 1.2,
+      /** Sparkles of a taken box: pieces for each burst, flight time (s) and bursts at once. */
+      sparkles: 14,
+      sparkleSeconds: 0.55,
+      maxBursts: 4,
+    },
+  },
   /** Score values. */
   score: { pop: 1 },
   /** Length of the intro in seconds. */
