@@ -25,6 +25,14 @@ import {
   type DeliveryState,
 } from "./delivery";
 import { initialHearse, stepHearse, type HearseState } from "./hearse";
+import {
+  createPowerUps,
+  flamePops,
+  hearseTuning,
+  stepPowerUps,
+  type BoxTakenEvent,
+  type PowerUpState,
+} from "./powerups";
 import type { Vec2 } from "./input";
 import type { CemeteryMap } from "./map";
 import { resolveHits, type ZombieHitEvent } from "./hits";
@@ -57,6 +65,7 @@ export type WorldEvent =
   | GraveBrokenEvent
   | DeliveryEvent
   | ClimbEvent
+  | BoxTakenEvent
   | RoundEndedEvent;
 
 /** The hearse settings of the logic step: the motion numbers and the knock-back decay. */
@@ -72,6 +81,8 @@ export interface World {
   delivery: DeliveryState;
   /** The zombies inside the hearse (PRD D21). */
   climb: ClimbState;
+  /** The power-up boxes and the active power-up (PRD D20). */
+  powerUps: PowerUpState;
   /** The round clock. After its end, `stepWorld` changes nothing. */
   round: RoundState;
   zombies: Zombie[];
@@ -157,6 +168,8 @@ export function createWorld(map: CemeteryMap, rng: () => number): World {
     graves,
     delivery,
     climb: createClimb(),
+    // After the horde: the random numbers of the horde stay the same as before the boxes.
+    powerUps: createPowerUps(map, rng),
     round: createRound(),
     zombies: horde.zombies,
     time: 0,
@@ -181,11 +194,16 @@ export function stepWorld(
   if (world.round.phase === "ended") {
     return world.events.length === 0 ? world : { ...world, events: [] };
   }
+  // A boost: more top speed, tighter turns, a short drift.
+  const tuning = hearseTuning(world.powerUps.active);
   const resolved = resolveHearse(
     stepHearse(world.hearse, input, dt, {
       ...HEARSE,
       // Each zombie inside lowers the top speed.
-      maxSpeed: HEARSE.maxSpeed * topSpeedFactor(world.climb.inside),
+      maxSpeed:
+        HEARSE.maxSpeed * tuning.speed * topSpeedFactor(world.climb.inside),
+      turnRate: HEARSE.turnRate * tuning.turn,
+      ...(tuning.drift === undefined ? {} : { drift: tuning.drift }),
     }),
     dt,
     world.map.obstacles,
@@ -204,6 +222,9 @@ export function stepWorld(
     blocked(world.map, x, z, graves),
   );
   const hearse = hits.hearse;
+  // Boxes: the hearse takes a box and the flame burns the zombies in front of it.
+  const boxes = stepPowerUps(world.powerUps, hearse, world.map, dt, rng);
+  const flame = flamePops(boxes.state.active, hearse, hits.zombies);
   const time = world.time + dt;
   const wave = waveAt(time);
   const params = waveParams(wave);
@@ -211,7 +232,7 @@ export function stepWorld(
     world.climb,
     {
       hearse,
-      zombies: hits.zombies,
+      zombies: flame.zombies,
       impacts: resolved.events.flatMap((event) =>
         event.type === "bump" ? [event.impact] : [],
       ),
@@ -263,12 +284,14 @@ export function stepWorld(
       }
     : stepped;
   const deliveredNow = delivered.state.deliveries - world.delivery.deliveries;
-  const popped = world.popped + hits.events.length + climbed.thrown;
+  const popped =
+    world.popped + hits.events.length + flame.events.length + climbed.thrown;
   const penalty = climbed.coffinLost ? CONFIG.climb.coffinPenalty : 0;
   const score = Math.max(
     0,
     world.score +
       hits.scoreAdded +
+      flame.events.length * CONFIG.score.pop +
       climbed.thrown * CONFIG.score.pop +
       deliveredNow * CONFIG.delivery.points -
       penalty,
@@ -294,6 +317,7 @@ export function stepWorld(
     graves,
     delivery: delivered.state,
     climb: climbed.state,
+    powerUps: boxes.state,
     round: clock.round,
     zombies,
     time,
@@ -307,6 +331,8 @@ export function stepWorld(
         : []),
       ...resolved.events,
       ...hits.events,
+      ...flame.events,
+      ...boxes.events,
       ...climbed.events,
       ...delivered.events,
       ...clock.events,

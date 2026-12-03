@@ -71,6 +71,10 @@ interface Window {
     placeZombieAhead: () => void;
     /** Put a walking zombie at a place (x, z in metres). It faces the hearse. */
     placeZombieAt: (x: number, z: number) => void;
+    /** Put a power-up box with a fixed power-up 4 m in front of the hearse. */
+    placeBoxAhead: (powerUp: "boost" | "flame") => void;
+    /** The active power-up and its seconds left, or null. */
+    powerUp: () => { type: "boost" | "flame"; secondsLeft: number } | null;
     /** The number of zombies inside the hearse. */
     inside: () => number;
     /** True when the cemetery models are in the game scene. */

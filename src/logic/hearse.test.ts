@@ -4,6 +4,7 @@ import {
   blendHearse,
   initialHearse,
   stepHearse,
+  type HearseConfig,
   type HearseState,
 } from "./hearse";
 
@@ -124,6 +125,58 @@ describe("stepHearse", () => {
   it("limits a vector longer than 1", () => {
     const s = run(initialHearse(0, 0, Math.PI), { x: 0, y: 5 }, 3);
     expect(s.speed).toBeCloseTo(cfg.maxSpeed);
+  });
+});
+
+describe("drift", () => {
+  const driftCfg: HearseConfig = {
+    ...cfg,
+    knockDecay: CONFIG.collision.knockDecay,
+    drift: CONFIG.powerUps.boost.driftGrip,
+  };
+  const fast = { x: 0, z: 0, heading: Math.PI, speed: cfg.maxSpeed };
+
+  function turn(config: HearseConfig, seconds: number) {
+    let s: HearseState = fast;
+    for (let i = 0; i < Math.round(seconds / STEP); i += 1) {
+      s = stepHearse(s, right, STEP, config);
+    }
+    return s;
+  }
+
+  it("slides a little in a turn: the velocity lags the heading", () => {
+    const s = turn(driftCfg, 0.3);
+    expect(s.knock).toBeDefined();
+    // The slide points to the side that the hearse came from (toward -z, the old direction).
+    expect(s.knock?.z).toBeLessThan(0);
+    expect(Math.hypot(s.knock?.x ?? 0, s.knock?.z ?? 0)).toBeGreaterThan(0.5);
+  });
+
+  it("keeps the slide short: it dies away after the turn", () => {
+    let s = turn(driftCfg, 0.3);
+    for (let i = 0; i < 120; i += 1) {
+      s = stepHearse(s, none, STEP, driftCfg);
+    }
+    expect(s.knock).toBeUndefined();
+  });
+
+  it("makes a wider arc than a turn without drift", () => {
+    const plain = turn(cfg, 0.5);
+    const drifted = turn(driftCfg, 0.5);
+    expect(drifted.z).toBeLessThan(plain.z);
+  });
+
+  it("gives no slide when the hearse drives straight", () => {
+    let s: HearseState = fast;
+    for (let i = 0; i < 60; i += 1) {
+      s = stepHearse(s, { x: 0, y: 1 }, STEP, driftCfg);
+    }
+    expect(s.knock).toBeUndefined();
+  });
+
+  it("gives no slide with a grip of 1", () => {
+    const s = turn({ ...driftCfg, drift: 1 }, 0.3);
+    expect(s.knock).toBeUndefined();
   });
 });
 

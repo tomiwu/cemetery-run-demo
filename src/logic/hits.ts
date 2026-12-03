@@ -3,12 +3,16 @@ import { pushOutOfHearse } from "./collision";
 import type { HearseState } from "./hearse";
 import type { Zombie } from "./zombies";
 
-/** The hearse hit a zombie. The zombie is `popped` in the list of this step only. */
+/**
+ * A zombie popped: the hearse hit it, or the flame of a power-up burned it. The zombie is
+ * `popped` in the list of this step only.
+ */
 export interface ZombieHitEvent {
   type: "zombieHit";
   id: number;
   x: number;
   z: number;
+  cause: "hearse" | "flame";
 }
 
 export interface HitResult {
@@ -47,6 +51,7 @@ export function resolveHits(
         id: zombie.id,
         x: zombie.x,
         z: zombie.z,
+        cause: "hearse",
       });
       speed *= CONFIG.hit.speedFactor;
       return { ...zombie, state: "popped" };

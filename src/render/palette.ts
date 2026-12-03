@@ -105,6 +105,14 @@ export const PALETTE = {
   shovelSteel: "#9A9A94",
   shovelWood: "#7A5A38",
   accent: "#E0A24A",
+  /** Power-ups: the warm gold of the "?" box, its dark outline, and the cartoon flame colours. */
+  boxGold: "#E8B04A",
+  boxOutline: "#2A1F12",
+  boxGlow: "#E8B04A",
+  flameOrange: "#F08A2E",
+  flameYellow: "#FFD25A",
+  flameCore: "#FFF1B0",
+  speedLine: "#FFE9B8",
   /** UI palette (Candle Graphite). */
   uiBackground: "#161513",
 } as const;
