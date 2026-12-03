@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Gallery and targets</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 1rem;
+        background: #161513;
+        color: #ede6d6;
+        font-family: system-ui, sans-serif;
+      }
+      h1,
+      h2,
+      h3 {
+        font-weight: 600;
+      }
+      p {
+        color: #b5a993;
+      }
+      .pair {
+        display: flex;
+        gap: 0.75rem;
+        align-items: flex-start;
+        margin-bottom: 1.5rem;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        color: #b5a993;
+        font-size: 0.85rem;
+        margin-top: 0.25rem;
+      }
+      img {
+        display: block;
+        height: 420px;
+        width: auto;
+        max-width: 48vw;
+        object-fit: contain;
+        background: #242220;
+        border: 1px solid #3a3734;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Gallery next to the target images</h1>
+    <p>
+      Left: the gallery screenshot (copy the PNG files from
+      <code>test-results/gallery/</code> into this folder first). Right: the
+      target image from <code>../targets/</code>. The playing screen also shows
+      the chapel target.
+    </p>
+    <div id="grid"></div>
+    <script>
+      const devices = [
+        ["pixel7", "Pixel 7"],
+        ["iphone14", "iPhone 14"],
+        ["iphone-se", "iPhone SE (3rd gen)"],
+        ["galaxy-s9plus", "Galaxy S9+"],
+        ["ipad-mini", "iPad Mini"],
+        ["desktop", "Desktop 1280 x 800"],
+        ["iphone14-landscape", "iPhone 14 landscape"],
+      ];
+      const screens = [
+        ["intro", ["target-1-intro-road"]],
+        ["ready", ["target-2-gate-start"]],
+        ["playing", ["target-3-driving", "target-5-chapel-candles"]],
+        ["pop", ["target-4-pop"]],
+        ["end", ["target-6-end-screen"]],
+      ];
+      function figure(src, text) {
+        const node = document.createElement("figure");
+        const image = document.createElement("img");
+        image.src = src;
+        image.alt = text;
+        image.loading = "lazy";
+        const caption = document.createElement("figcaption");
+        caption.textContent = text;
+        node.append(image, caption);
+        return node;
+      }
+      const grid = document.getElementById("grid");
+      for (const [slug, name] of devices) {
+        const title = document.createElement("h2");
+        title.textContent = name;
+        grid.append(title);
+        for (const [screen, targets] of screens) {
+          const pair = document.createElement("div");
+          pair.className = "pair";
+          pair.append(figure(`${slug}-${screen}.png`, `${name}: ${screen}`));
+          for (const target of targets) {
+            pair.append(
+              figure(`../targets/${target}.jpg`, `Target: ${target}`),
+            );
+          }
+          grid.append(pair);
+        }
+      }
+    </script>
+  </body>
+</html>

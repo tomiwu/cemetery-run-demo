@@ -22,7 +22,7 @@ src/
 public/
   assets/          models (GLB), fonts (WOFF2), audio (MP3) - see docs/ASSETS.md
   robots.txt       Disallow: /
-e2e/               Playwright phone smoke test and gallery
+e2e/               Playwright phone smoke test and gallery (`npm run gallery`, pages in docs/gallery/)
 ```
 
 ## Data flow per frame
