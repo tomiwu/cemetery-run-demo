@@ -1,6 +1,8 @@
 /** All player text lives here. */
 export const STRINGS = {
   title: "Cemetery Run",
+  /** The loading screen. */
+  loading: "Lighting the candles",
   tapToSkip: "Tap to skip",
   tapToStart: "Tap to start",
   controlHint: "Drag anywhere to drive",

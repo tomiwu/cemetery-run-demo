@@ -1,6 +1,7 @@
 interface Window {
   /** Test hook. Exists only when the URL has `?test=1`. */
   __game?: {
+    /** The session state, or "loading" while the loading screen shows. */
     state: () => string;
     /** Progress of the intro, 0..1. It stays 0 until the scene is loaded. */
     introProgress: () => number;

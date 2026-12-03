@@ -760,3 +760,188 @@ body {
     height: 2.6rem;
   }
 }
+
+/* Loading screen (issue 13): Candle Graphite colours. The markup is in index.html. */
+.loading {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: radial-gradient(
+    ellipse 70% 50% at 50% 55%,
+    #2b2419 0%,
+    var(--color-background) 70%
+  );
+  color: var(--color-text);
+  font-family: var(--font-text);
+  touch-action: none;
+  transition: opacity 0.4s ease;
+}
+
+.loading.done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loading[hidden] {
+  display: none;
+}
+
+/* A small candle: a wax stick and a flame that flickers. */
+.loading-candle {
+  position: relative;
+  width: 1.1rem;
+  height: 3.2rem;
+  margin-top: 1.6rem;
+  border-radius: 0.25rem;
+  background: linear-gradient(
+    to right,
+    #cfc6b4,
+    var(--color-text) 45%,
+    #b5a993
+  );
+}
+
+.loading-candle::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  width: 0.7rem;
+  height: 1.3rem;
+  margin: 0 0 0.15rem -0.35rem;
+  border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
+  background: radial-gradient(
+    ellipse at 50% 70%,
+    #f6dc8a 0%,
+    var(--color-accent) 60%,
+    rgb(224 162 74 / 0.2) 100%
+  );
+  box-shadow: 0 0 1.4rem 0.4rem rgb(224 162 74 / 0.45);
+  transform-origin: 50% 100%;
+  animation: loading-flicker 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes loading-flicker {
+  from {
+    transform: scale(1, 1) rotate(-2deg);
+  }
+  to {
+    transform: scale(0.92, 1.08) rotate(2deg);
+  }
+}
+
+.loading-label {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: 1.3rem;
+  letter-spacing: 0.04em;
+  color: var(--color-muted);
+}
+
+.loading-track {
+  width: min(60vw, 18rem);
+  height: 0.45rem;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+}
+
+.loading-bar {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.2s ease-out;
+}
+
+/* Landscape phones: the screen is short, so the candle is smaller. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .loading {
+    gap: 0.5rem;
+  }
+
+  .loading-candle {
+    height: 1.8rem;
+    margin-top: 1.2rem;
+  }
+}
+
+/* Players who ask for less motion: no flicker, no fade, no moving panels. */
+@media (prefers-reduced-motion: reduce) {
+  .loading,
+  .loading-bar {
+    transition: none;
+  }
+
+  .loading-candle::before,
+  .hud-inside.blink {
+    animation: none;
+  }
+}
+
+/* Safe areas: the screens keep their text and buttons away from the notch and the home bar. */
+.screen-ready,
+.screen-end,
+.screen-intro {
+  box-sizing: border-box;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* A probe that main.ts reads, to keep the edge arrow inside the safe area. */
+.safe-probe {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/*
+ * Landscape phones: the HUD is one row. The time is at the left, the score in the middle, the
+ * counter, the coffin and the mute button at the right. The power-up icon goes in the same
+ * row, left of the score.
+ */
+@media (orientation: landscape) and (max-height: 500px) {
+  .hud {
+    padding-top: calc(0.5rem + env(safe-area-inset-top));
+  }
+
+  .hud-coffin {
+    top: calc(0.5rem + env(safe-area-inset-top) + 0.25rem);
+  }
+
+  .hud-powerup {
+    top: calc(0.5rem + env(safe-area-inset-top));
+    left: auto;
+    right: calc(50% + 6rem);
+    flex-direction: row;
+    gap: 0.4rem;
+    width: auto;
+  }
+
+  .powerup-face {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .hud-wave {
+    top: calc(18% + env(safe-area-inset-top));
+    font-size: clamp(1.6rem, 9vh, 2.4rem);
+  }
+}

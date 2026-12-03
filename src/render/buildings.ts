@@ -498,6 +498,9 @@ function addGate(
   return lamps;
 }
 
+/** Height of the lit lamp posts in metres. */
+const LIT_POST_HEIGHT = 2.5;
+
 /**
  * Iron lamp posts with a warm glass head. Slim, so they do not hide the near view. Each post is
  * two small meshes (iron and glass) with their own materials, so that the post can fade.
@@ -512,7 +515,7 @@ function addLampPosts(
     const scenery = new GeometryBatch();
     const glow = new GeometryBatch();
     // The lamps near the gate are low: they are close to the camera and must not hide the view.
-    const height = post.lit ? 2.5 : 1.0;
+    const height = post.lit ? LIT_POST_HEIGHT : 1.0;
     scenery.add(new CylinderGeometry(0.17, 0.22, 0.3, 6), {
       x: post.x,
       y: 0.15,
@@ -647,6 +650,14 @@ export function buildBuildings(map: CemeteryMap): Buildings {
     const light = new PointLight(PALETTE.candle, 10, 12, 2);
     light.position.set(lamp.x, 3.2, lamp.z - 1.2);
     lights.push(light);
+  }
+  // Warm light from the two lamp posts on the chapel side. The two near the gate only glow.
+  for (const post of map.lightposts) {
+    if (post.lit && post.z < 0) {
+      const light = new PointLight(PALETTE.candle, 6, 12, 2);
+      light.position.set(post.x, LIT_POST_HEIGHT + 0.5, post.z);
+      lights.push(light);
+    }
   }
   group.add(...lights);
   return { group, lights, fadeables: lampPosts.fadeables };

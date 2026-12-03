@@ -28,10 +28,11 @@ import {
   buildGraves,
   lanternMeshes,
   pathEdgeProps,
-  pumpkinMesh,
   type Lantern,
 } from "./graves";
 import { groundGeometry } from "./landscape";
+import { createPumpkins } from "./pumpkins";
+import { createLeafLayer } from "./leaves";
 import { buildTrees } from "./trees";
 import { createPopLayer } from "./pop";
 import { createBreakLayer } from "./graveBreak";
@@ -59,7 +60,8 @@ const LOOK_SIDE = (-CONFIG.camera.lookAhead / CONFIG.camera.offset.z) * 0.85;
 const SHADOW_SIZE = 18;
 /** Height of the point on the hearse that the fade test looks at. */
 const FADE_TARGET_HEIGHT = 0.8;
-const MOON_OFFSET = new Vector3(-14, 26, 10);
+/** The moon stands in the north-west (north is -z, west is -x), high in the sky. */
+const MOON_OFFSET = new Vector3(-14, 26, -12);
 
 export interface GameScene {
   scene: Scene;
@@ -95,6 +97,8 @@ export interface GameScene {
   puff: (x: number, z: number) => void;
   /** Shake the camera: a small height in metres for a short time in seconds. */
   shake: (amplitude: number, seconds: number) => void;
+  /** Fewer drifting leaves, for players who ask for less motion. */
+  setReducedMotion: (reduced: boolean) => void;
   /** Put the camera at once at its place for this state (no smooth follow). */
   snap: (hearse: HearseState) => void;
   resize: (width: number, height: number) => void;
@@ -103,6 +107,9 @@ export interface GameScene {
 export function createGameScene(
   renderer: WebGLRenderer,
   map: CemeteryMap,
+  /** Gets the load progress of the models, 0..1. */
+  onModelProgress: (fraction: number) => void = () => undefined,
+  reducedMotion = false,
 ): GameScene {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
@@ -117,11 +124,11 @@ export function createGameScene(
   const sky = skyDome(
     new Color(PALETTE.haze),
     new Color(PALETTE.skyTop),
-    0.22,
+    0.13,
     new Color(PALETTE.skyMiddle),
     new Color(PALETTE.horizonGlow),
     // Amber only in the lowest part of the sky, then mauve, then blue-grey.
-    { glow: 0.1, mid: 0.4 },
+    { glow: 0.06, mid: 0.2 },
   );
   scene.add(sky);
 
@@ -152,7 +159,12 @@ export function createGameScene(
   scene.add(buildings.group);
   const graves = buildGraves(map.graves, CONFIG.map.seed + 31);
   scene.add(graves.group);
-  scene.add(pumpkinMesh(map.pumpkins));
+  const pumpkins = createPumpkins(map.pumpkins, onModelProgress);
+  scene.add(pumpkins.group);
+  // Slow dry leaves in the air around the hearse.
+  const leafLayer = createLeafLayer(reducedMotion);
+  scene.add(leafLayer.mesh);
+  let leafClock = 0;
   const trees = buildTrees(map, CONFIG.map.seed + 61);
   scene.add(trees.group);
   // Trees and lamp posts that are between the camera and the hearse fade out.
@@ -223,11 +235,11 @@ export function createGameScene(
   scene.add(powerUpLayer.group);
 
   // Cool blue fill from the sky, a warm ground bounce.
-  scene.add(new AmbientLight(0x7a7f9c, 0.8));
-  scene.add(new HemisphereLight(0x8fa0cc, 0x5a4a38, 1.2));
+  scene.add(new AmbientLight(0x7a7f9c, 1.1));
+  scene.add(new HemisphereLight(0x8fa0cc, 0x6a5a40, 1.6));
 
   // Cold moonlight. Only the hearse and the chapel cast a shadow.
-  const moon = new DirectionalLight(MOON_COLOR, 1.3);
+  const moon = new DirectionalLight(MOON_COLOR, 1.7);
   moon.castShadow = true;
   moon.shadow.mapSize.set(1024, 1024);
   moon.shadow.camera.left = -SHADOW_SIZE;
@@ -335,6 +347,8 @@ export function createGameScene(
     climbLayer.update(state, inside, frameSeconds);
     deliveryLayer.update(delivery, frameSeconds);
     popLayer.update(frameSeconds);
+    leafClock += Math.max(0, frameSeconds);
+    leafLayer.update(leafClock, state);
     breakLayer.update(frameSeconds);
     zombieLayer.update(zombies, frameSeconds, popLayer.squashed());
     wanted.copy(anchor).add(offset);
@@ -383,10 +397,18 @@ export function createGameScene(
       ),
     );
     camera.updateProjectionMatrix();
+    // A wide (landscape) view is short: the camera goes a little higher.
+    offset.y =
+      CONFIG.camera.offset.y +
+      (camera.aspect >= CONFIG.camera.landscapeAspect
+        ? CONFIG.camera.landscapeLift
+        : 0);
   }
 
   snap({ ...map.hearseStart, speed: 0 });
-  const loaded = zombieLayer.loaded;
+  const loaded = Promise.all([zombieLayer.loaded, pumpkins.loaded]).then(
+    () => undefined,
+  );
   // The real point lights, the ones near the chapel first: a low level keeps only these.
   const pointLights: PointLight[] = [];
   scene.traverse((object) => {
@@ -420,6 +442,7 @@ export function createGameScene(
     puff: breakLayer.puffAt,
     shake,
     snap,
+    setReducedMotion: leafLayer.setReduced,
     resize,
   };
 }
