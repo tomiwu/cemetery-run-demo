@@ -92,6 +92,14 @@ interface Window {
      * In test mode the sampler sees nothing else.
      */
     simulateFps: (fps: number | null) => void;
+    /** The audio: gesture unlock, muted flag, music state and the number of sounds played. */
+    audio: () => {
+      unlocked: boolean;
+      muted: boolean;
+      hasContext: boolean;
+      musicPlaying: boolean;
+      played: number;
+    };
     /** Number of zombies inside the camera frame. */
     zombiesInView: () => number;
   };

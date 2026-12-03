@@ -370,4 +370,43 @@ export const CONFIG = {
       },
     },
   },
+  /**
+   * Audio (PRD D12, D17). Volumes are shares of full scale. Sounds are made in code with Web Audio.
+   * Times are in seconds, pitches in Hz. `pitchSpread` is the random pitch change of a pop (+-8 %).
+   */
+  audio: {
+    musicUrl: "assets/audio/void_estate_haunted_arcade.mp3",
+    storageKey: "cemetery-run-demo:muted",
+    musicVolume: 0.45,
+    quietMusicVolume: 0.25,
+    /** Seconds to fade the music to a new volume. */
+    fadeSeconds: 0.4,
+    /** Volume of the sound effects. */
+    effectsVolume: 0.8,
+    pop: {
+      fromHz: 700,
+      toHz: 120,
+      dropSeconds: 0.12,
+      noiseSeconds: 0.04,
+      noiseHz: 1800,
+      noiseGain: 0.5,
+      totalSeconds: 0.18,
+      pitchSpread: 0.08,
+    },
+    /** A soft warm two-note chime. */
+    chime: { notes: [523.25, 659.25], noteSeconds: 0.25, totalSeconds: 0.5 },
+    /** A low wooden knock. */
+    knock: { fromHz: 200, toHz: 90, totalSeconds: 0.15 },
+    /** A cartoon boing and a muffled groan. */
+    climb: {
+      boingFromHz: 220,
+      boingToHz: 520,
+      groanHz: 110,
+      groanFilterHz: 400,
+      totalSeconds: 0.3,
+    },
+    /** A stone crunch (grave break) and a soft thud (wall bump). */
+    crunch: { filterHz: 2600, totalSeconds: 0.18 },
+    thud: { fromHz: 120, toHz: 55, filterHz: 500, totalSeconds: 0.16 },
+  },
 } as const;
