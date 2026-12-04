@@ -584,7 +584,7 @@ function frame(time: number): void {
   } else {
     progress = 1;
   }
-  intro.update(progress);
+  intro.update(progress, state === "ended");
   draw(intro.scene, intro.camera, time / 1000);
 }
 

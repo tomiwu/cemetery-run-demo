@@ -5,7 +5,8 @@ import {
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
-  PlaneGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
   Quaternion,
   Vector3,
   Color,
@@ -17,7 +18,11 @@ import { createRandom } from "../logic/random";
 export interface LeafLayer {
   mesh: InstancedMesh;
   /** Move the leaves for the time in seconds, in a box around the centre. */
-  update: (seconds: number, centre: { x: number; z: number }) => void;
+  update: (
+    seconds: number,
+    centre: { x: number; z: number },
+    camera: Vector3,
+  ) => void;
   /** Fewer leaves for players who ask for less motion. */
   setReduced: (reduced: boolean) => void;
 }
@@ -29,10 +34,17 @@ export interface LeafLayer {
 export function createLeafLayer(reduced: boolean): LeafLayer {
   const settings = CONFIG.leaves;
   const leaves = makeLeaves(settings.max, createRandom(settings.seed));
-  const geometry = new PlaneGeometry(
-    settings.leafSize,
-    settings.leafSize * 1.4,
+  // A diamond of two triangles: it reads as a leaf, not as a flat rectangle.
+  const half = settings.leafSize / 2;
+  const geometry = new BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new Float32BufferAttribute(
+      [-half, 0, 0, 0, -half * 1.4, 0, half, 0, 0, 0, half * 1.4, 0],
+      3,
+    ),
   );
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
   const material = new MeshBasicMaterial({
     side: DoubleSide,
     transparent: true,
@@ -60,7 +72,7 @@ export function createLeafLayer(reduced: boolean): LeafLayer {
 
   return {
     mesh,
-    update(seconds, centre) {
+    update(seconds, centre, camera) {
       for (let i = 0; i < shown; i += 1) {
         const leaf = leaves[i];
         if (leaf === undefined) {
@@ -70,7 +82,9 @@ export function createLeafLayer(reduced: boolean): LeafLayer {
         euler.set(Math.PI / 2 + place.tumble, place.turn, 0);
         quaternion.setFromEuler(euler);
         position.set(place.x, place.y, place.z);
-        scale.setScalar(leaf.scale);
+        // No leaf comes closer than the least distance to the camera: it would be a big flat shape.
+        const near = position.distanceTo(camera) < settings.minCameraDistance;
+        scale.setScalar(near ? 0 : leaf.scale);
         matrix.compose(position, quaternion, scale);
         mesh.setMatrixAt(i, matrix);
       }

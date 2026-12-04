@@ -111,14 +111,17 @@ canvas {
 }
 
 .start {
+  box-sizing: border-box;
+  width: 70%;
+  max-width: 24rem;
   margin: 1rem 0 0;
-  padding: 0.7rem 1.8rem;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-surface);
-  color: var(--color-accent);
+  padding: 0.95rem 1rem;
+  border: 0;
+  border-radius: 0.9rem;
+  background: #e0a24a;
+  color: #161513;
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .hint {
@@ -388,43 +391,6 @@ body {
   stroke-linejoin: round;
 }
 
-/* The end screen: a dawn sky over the scene, and a dark card (docs/targets/target-6-end-screen.jpg). */
-.screen-end {
-  justify-content: center;
-  background:
-    radial-gradient(
-      ellipse 60% 22% at 50% 14%,
-      rgb(240 190 110 / 0.75) 0%,
-      rgb(224 162 74 / 0.35) 45%,
-      rgb(224 162 74 / 0) 100%
-    ),
-    linear-gradient(
-      to bottom,
-      rgb(60 63 78 / 0.78) 0%,
-      rgb(114 99 102 / 0.6) 38%,
-      rgb(210 143 84 / 0.5) 72%,
-      rgb(22 21 19 / 0.2) 100%
-    );
-}
-
-/* Sun rays at the top of the end screen. */
-.screen-end::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: repeating-conic-gradient(
-    from 0deg at 50% 14%,
-    rgb(255 214 140 / 0.09) 0deg 8deg,
-    rgb(255 214 140 / 0) 8deg 16deg
-  );
-  mask-image: radial-gradient(
-    ellipse 90% 42% at 50% 14%,
-    #000 0%,
-    transparent 100%
-  );
-  pointer-events: none;
-}
-
 .end-card {
   position: relative;
   box-sizing: border-box;
@@ -587,24 +553,16 @@ body {
   }
 }
 
-/* The end screen: the card stays high, and the scene shows clearly below it. */
+/* The end screen: the card stays high. The 3D dawn view shows clearly around it. */
 .screen-end {
   justify-content: flex-start;
   padding-top: calc(11vh + env(safe-area-inset-top));
-  background:
-    radial-gradient(
-      ellipse 60% 22% at 50% 14%,
-      rgb(240 190 110 / 0.75) 0%,
-      rgb(224 162 74 / 0.35) 45%,
-      rgb(224 162 74 / 0) 100%
-    ),
-    linear-gradient(
-      to bottom,
-      rgb(60 63 78 / 0.7) 0%,
-      rgb(114 99 102 / 0.4) 30%,
-      rgb(210 143 84 / 0.12) 55%,
-      rgb(22 21 19 / 0) 70%
-    );
+  background: linear-gradient(
+    to bottom,
+    rgb(22 21 19 / 0) 0%,
+    rgb(22 21 19 / 0) 60%,
+    rgb(22 21 19 / 0.2) 100%
+  );
 }
 
 .end-card {

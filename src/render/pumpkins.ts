@@ -21,7 +21,7 @@ import { PALETTE } from "./palette";
 /** The carved face uses the palette cell from this u value on (the body and the stem are lower). */
 const FACE_U = 0.8;
 /** The pumpkin file is about 0.38 m wide: a little bigger reads better from the camera. */
-const SCALE = 1.25;
+const SCALE = 1.6;
 
 export interface Pumpkins {
   group: Group;
@@ -95,7 +95,7 @@ export function createPumpkins(
           const glow = new MeshStandardMaterial({
             color: "#3A2410",
             emissive: PALETTE.candle,
-            emissiveIntensity: 1.6,
+            emissiveIntensity: 2.6,
             roughness: 1,
           });
           const make = (

@@ -277,11 +277,11 @@ export function lanternMeshes(
       x: item.x,
       y: 0.04,
       z: item.z,
-      size: 2.4,
+      size: 1.6,
     }));
     const pool = patches(pools, {
       color: PALETTE.candleGlow,
-      opacity: 0.85,
+      opacity: 0.5,
       additive: true,
       power: 1.8,
     });
@@ -295,9 +295,9 @@ export function lanternMeshes(
       x: item.x,
       y: 0.2 * item.size,
       z: item.z,
-      size: 0.3 * item.size + 0.1,
+      size: 0.1 * item.size + 0.04,
     })),
-    { color: PALETTE.flame, opacity: 0.9, additive: true, power: 1.5 },
+    { color: PALETTE.candle, opacity: 0.6, additive: true, power: 1.5 },
   );
   halo.name = "flame-glow";
   group.add(halo);

@@ -7,6 +7,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   PCFShadowMap,
+  Matrix4,
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
@@ -20,7 +21,7 @@ import type { CemeteryMap } from "../logic/map";
 import type { DeliveryState } from "../logic/delivery";
 import { createDeliveryLayer } from "./delivery";
 import { buildHearse } from "./hearse";
-import { skyDome } from "./intro";
+import { clouds, skyDome } from "./intro";
 import { createRandom } from "../logic/random";
 import { buildBuildings } from "./buildings";
 import { patches, type Spot } from "./glow";
@@ -130,6 +131,7 @@ export function createGameScene(
     // Amber only in the lowest part of the sky, then mauve, then blue-grey.
     { glow: 0.06, mid: 0.2 },
   );
+  sky.add(clouds());
   scene.add(sky);
 
   // Grass far away, and the fine ground with the dirt paths near the walls.
@@ -202,24 +204,42 @@ export function createGameScene(
   });
   groundFog.name = "ground-fog";
   scene.add(groundFog);
-  // Large soft white-grey wisps between the grave rows, 0.5 to 1.5 m above the ground.
+  // 8 large soft low fog planes between the grave rows, about 0.5 m above the ground. They
+  // drift slowly. They stand still for players who ask for less motion.
   const wispSpots: Spot[] = [];
   for (let i = 0; i < 8; i += 1) {
     wispSpots.push({
       x: (i % 2 === 0 ? -1 : 1) * (6 + fogRandom() * 8),
-      y: 0.5 + fogRandom(),
+      y: 0.5 + fogRandom() * 0.15,
       z: -24 + i * 6.5 + fogRandom() * 3,
-      size: 7 + fogRandom() * 4,
+      size: 9 + fogRandom() * 4,
     });
   }
   const wisps = patches(wispSpots, {
-    color: "#9AA0A8",
+    color: "#8A8580",
     opacity: 0.2,
-    additive: true,
-    power: 1.4,
+    additive: false,
+    power: 1.2,
   });
   wisps.name = "fog-wisps";
   scene.add(wisps);
+  let motionReduced = reducedMotion;
+  let fogClock = 0;
+  const wispMatrix = new Matrix4();
+  function driftWisps(seconds: number): void {
+    fogClock += motionReduced ? 0 : Math.max(0, seconds);
+    wispSpots.forEach((spot, i) => {
+      wispMatrix.makeScale(spot.size, 1, spot.size);
+      wispMatrix.setPosition(
+        spot.x + 2.5 * Math.sin(fogClock * 0.12 + i * 1.7),
+        spot.y,
+        spot.z + 1.5 * Math.cos(fogClock * 0.09 + i * 2.3),
+      );
+      wisps.setMatrixAt(i, wispMatrix);
+    });
+    wisps.instanceMatrix.needsUpdate = true;
+  }
+  driftWisps(0);
 
   const deliveryLayer = createDeliveryLayer(map);
   scene.add(deliveryLayer.group);
@@ -235,11 +255,11 @@ export function createGameScene(
   scene.add(powerUpLayer.group);
 
   // Cool blue fill from the sky, a warm ground bounce.
-  scene.add(new AmbientLight(0x7a7f9c, 1.1));
-  scene.add(new HemisphereLight(0x8fa0cc, 0x6a5a40, 1.6));
+  scene.add(new AmbientLight(0x9a9080, 1.4));
+  scene.add(new HemisphereLight(0xb0a494, 0x6a5a40, 1.9));
 
   // Cold moonlight. Only the hearse and the chapel cast a shadow.
-  const moon = new DirectionalLight(MOON_COLOR, 1.7);
+  const moon = new DirectionalLight(MOON_COLOR, 1.4);
   moon.castShadow = true;
   moon.shadow.mapSize.set(1024, 1024);
   moon.shadow.camera.left = -SHADOW_SIZE;
@@ -262,6 +282,9 @@ export function createGameScene(
         paint.metalness = 0.6;
         paint.roughness = 0.25;
         paint.color.set(PALETTE.hearseBody);
+        // A faint sky sheen, so the roof and the bonnet do not read flat.
+        paint.emissive.set("#5A5354");
+        paint.emissiveIntensity = 0.1;
       }
       // The windows, the chrome line and the curtains must read in the dusk light.
       const material = object.material as MeshStandardMaterial;
@@ -274,7 +297,7 @@ export function createGameScene(
         material.emissive.set("#5A5A5A");
       } else if (object.name === "curtain") {
         material.emissive.set("#E8E0CF");
-        material.emissiveIntensity = 0.3;
+        material.emissiveIntensity = 0.08;
       }
     }
   });
@@ -296,6 +319,8 @@ export function createGameScene(
   const anchor = new Vector3();
   const wanted = new Vector3();
   let wheelAngle = 0;
+  /** Extra look-ahead on a wide screen: the view tilts up and a band of sky shows. */
+  let lookExtra = 0;
 
   function placeHearse(state: HearseState, frameSeconds: number): void {
     hearse.group.position.set(state.x, 0, state.z);
@@ -311,7 +336,7 @@ export function createGameScene(
     focus.set(
       state.x + CONFIG.camera.offset.x * LOOK_SIDE,
       LOOK_HEIGHT,
-      state.z - CONFIG.camera.lookAhead,
+      state.z - CONFIG.camera.lookAhead - lookExtra,
     );
   }
 
@@ -348,7 +373,8 @@ export function createGameScene(
     deliveryLayer.update(delivery, frameSeconds);
     popLayer.update(frameSeconds);
     leafClock += Math.max(0, frameSeconds);
-    leafLayer.update(leafClock, state);
+    leafLayer.update(leafClock, state, camera.position);
+    driftWisps(frameSeconds);
     breakLayer.update(frameSeconds);
     zombieLayer.update(zombies, frameSeconds, popLayer.squashed());
     wanted.copy(anchor).add(offset);
@@ -397,6 +423,10 @@ export function createGameScene(
       ),
     );
     camera.updateProjectionMatrix();
+    lookExtra =
+      camera.aspect >= CONFIG.camera.landscapeAspect
+        ? CONFIG.camera.landscapeLookExtra
+        : 0;
     // A wide (landscape) view is short: the camera goes a little higher.
     offset.y =
       CONFIG.camera.offset.y +
@@ -442,7 +472,10 @@ export function createGameScene(
     puff: breakLayer.puffAt,
     shake,
     snap,
-    setReducedMotion: leafLayer.setReduced,
+    setReducedMotion: (reduced) => {
+      motionReduced = reduced;
+      leafLayer.setReduced(reduced);
+    },
     resize,
   };
 }

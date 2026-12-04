@@ -120,8 +120,10 @@ export const CONFIG = {
     seed: 211,
     area: { size: 24, height: 6 },
     /** Edge of a leaf in metres. */
-    leafSize: 0.14,
-    colors: ["#B5652A", "#D28F54", "#8A5A2B"],
+    leafSize: 0.15,
+    /** No leaf is closer than this to the camera (m). */
+    minCameraDistance: 4,
+    colors: ["#8A5A2E", "#A0652E", "#95602E"],
   },
   /** Length of the intro in seconds. */
   introSeconds: 6,
@@ -243,7 +245,7 @@ export const CONFIG = {
       radius: 0.6,
     },
     trees: { count: 13, radius: 1, variants: 3 },
-    pumpkins: { count: 5 },
+    pumpkins: { count: 6 },
     lightposts: { radius: 0.25 },
     /** Zombie spawn points. `clearance` is the least distance to any obstacle. */
     spawns: { count: 16, clearance: 1.5, roadMargin: 1 },
@@ -359,6 +361,8 @@ export const CONFIG = {
      */
     landscapeAspect: 1.2,
     landscapeLift: 2.2,
+    /** Wide screens look this much further ahead (m), so the wall, the trees and the sky show. */
+    landscapeLookExtra: 1.5,
   },
   /** Auto-quality (PRD D14, issue 11). Times are in seconds, fps in frames per second. */
   quality: {
