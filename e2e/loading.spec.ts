@@ -62,3 +62,35 @@ test("a model that fails to load does not hold the intro", async ({ page }) => {
     .poll(() => page.evaluate(() => window.__game?.state()))
     .toBe("intro");
 });
+
+test("the end of the bar transition does not take the screen away in the middle of the fade", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.addEventListener("DOMContentLoaded", () => {
+      const root = document.querySelector<HTMLElement>("#loading");
+      const bar = root?.querySelector(".loading-bar");
+      if (!root || !bar) {
+        return;
+      }
+      new MutationObserver(() => {
+        if (root.classList.contains("done")) {
+          // The event of the bar bubbles to the screen, as it does after the real transition.
+          bar.dispatchEvent(new Event("transitionend", { bubbles: true }));
+          (
+            window as unknown as { hiddenAfterBarEvent: boolean }
+          ).hiddenAfterBarEvent = root.hasAttribute("hidden");
+        }
+      }).observe(root, { attributes: true, attributeFilter: ["class"] });
+    });
+  });
+  await page.goto("?test=1&hold=0.4");
+  await expect(page.locator("#loading")).toBeHidden({ timeout: 30_000 });
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { hiddenAfterBarEvent?: boolean })
+          .hiddenAfterBarEvent,
+    ),
+  ).toBe(false);
+});

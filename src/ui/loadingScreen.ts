@@ -35,7 +35,12 @@ export function createLoadingScreen(root: HTMLElement): LoadingScreen {
       const remove = (): void => {
         root.hidden = true;
       };
-      root.addEventListener("transitionend", remove, { once: true });
+      // The bar has its own transition and its event bubbles: only the fade of the screen counts.
+      root.addEventListener("transitionend", (event) => {
+        if (event.target === root) {
+          remove();
+        }
+      });
       // A browser without the transition (reduced motion) never sends the event.
       window.setTimeout(remove, 600);
     },
