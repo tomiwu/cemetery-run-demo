@@ -6,6 +6,7 @@ import { pickupZone } from "./logic/delivery";
 import { createInput } from "./logic/input";
 import { introProgress } from "./logic/intro";
 import { createQualityController, firstLevel } from "./logic/quality";
+import { createLoadTracker } from "./logic/loading";
 import { buildMap } from "./logic/map";
 import { createRandom } from "./logic/random";
 import { initialState, next, type SessionEvent } from "./logic/session";
@@ -17,6 +18,7 @@ import { createIntroScene } from "./render/intro";
 import { createQualityApplier } from "./render/quality";
 import { browserDeps, createAudio, readStoredMuted } from "./audio/audio";
 import { createMuteButton } from "./ui/muteButton";
+import { createLoadingScreen } from "./ui/loadingScreen";
 import { createDebugOverlay } from "./ui/debugOverlay";
 import { createJoystick } from "./ui/joystick";
 import { edgeArrow } from "./ui/edgeArrow";
@@ -28,8 +30,42 @@ const EDGE_TOP = 96;
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game");
 const ui = document.querySelector<HTMLElement>("#ui");
-if (!canvas || !ui) {
+const loadingRoot = document.querySelector<HTMLElement>("#loading");
+if (!canvas || !ui || !loadingRoot) {
   throw new Error("Page host elements are missing.");
+}
+
+/** The loading screen: models, fonts and music. The intro starts when the models are in. */
+const loadingScreen = createLoadingScreen(loadingRoot);
+const loadTracker = createLoadTracker(CONFIG.loading.weights, ["models"]);
+function showLoading(): void {
+  loadingScreen.setProgress(loadTracker.progress());
+  if (loadTracker.ready() && loadingScreen.visible()) {
+    loadingScreen.hide();
+  }
+}
+window.setTimeout(() => {
+  // A slow font or music file does not hold the player after the models are in.
+  loadTracker.stopWaiting();
+  showLoading();
+}, CONFIG.loading.optionalWaitSeconds * 1000);
+/** Part of the load is done. The name is a key of `CONFIG.loading.weights`. */
+function loadStep(name: string, fraction: number): void {
+  loadTracker.set(name, fraction);
+  showLoading();
+}
+// The safe-area insets in px (the notch and the home bar), read from a probe element.
+const safeProbe = document.createElement("div");
+safeProbe.className = "safe-probe";
+document.body.append(safeProbe);
+function safeInsets(): { top: number; side: number; bottom: number } {
+  const style = getComputedStyle(safeProbe);
+  const px = (value: string): number => Number.parseFloat(value) || 0;
+  return {
+    top: px(style.paddingTop),
+    side: Math.max(px(style.paddingLeft), px(style.paddingRight)),
+    bottom: px(style.paddingBottom),
+  };
 }
 
 const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -37,9 +73,30 @@ const renderer = new WebGLRenderer({ canvas, antialias: true });
 const testMode =
   new URLSearchParams(window.location.search).get("test") === "1";
 
+/** Players who ask for less motion get no camera shake and fewer leaves. */
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const intro = createIntroScene();
 const map = buildMap(CONFIG.map);
-const game = createGameScene(renderer, map);
+const game = createGameScene(
+  renderer,
+  map,
+  (fraction) => {
+    loadStep("models", fraction);
+  },
+  reducedMotion.matches,
+);
+reducedMotion.addEventListener("change", () => {
+  game.setReducedMotion(reducedMotion.matches);
+});
+// The fonts of the screens: the bar waits for them for a short time.
+void Promise.all([
+  document.fonts.load('700 1em "Fraunces"'),
+  document.fonts.load('700 1em "Nunito Sans"'),
+])
+  .catch(() => undefined)
+  .then(() => {
+    loadStep("fonts", 1);
+  });
 // Auto-quality (PRD D14): the pixel ratio, the shadows and the lights follow the frame rate.
 const quality = createQualityController(
   firstLevel(navigator.hardwareConcurrency),
@@ -54,12 +111,23 @@ let gameLoaded = false;
 game.loaded
   .then(() => {
     gameLoaded = true;
+    loadStep("models", 1);
   })
   .catch((error: unknown) => {
     console.error("Cannot load the cemetery.", error);
+    loadStep("models", 1);
   });
 // Audio (PRD D12, D17): the first tap or key unlocks it. It never blocks the intro.
-const audio = createAudio(browserDeps(), readStoredMuted());
+const audioDeps = browserDeps();
+const audio = createAudio(audioDeps, readStoredMuted());
+// The music file downloads while the loading screen shows. The first tap then starts it at once.
+void audioDeps
+  .preload((fraction) => {
+    loadStep("music", fraction);
+  })
+  .then(() => {
+    loadStep("music", 1);
+  });
 const unlockAudio = (): void => {
   audio.unlock();
 };
@@ -87,8 +155,6 @@ let logicHeld = false;
 let lastBump: { x: number; z: number; impact: number; count: number } | null =
   null;
 let bumpCount = 0;
-/** Players who ask for less motion get no camera shake. */
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function resize(): void {
   const width = window.innerWidth;
@@ -129,16 +195,10 @@ screens.show(state);
 let introElapsed = 0;
 let lastTime: number | null = null;
 let progress = 0;
-let sceneLoaded = false;
 let frozenProgress: number | null = null;
-intro.loaded
-  .then(() => {
-    sceneLoaded = true;
-  })
-  .catch((error: unknown) => {
-    console.error("Cannot load the scene.", error);
-    sceneLoaded = true;
-  });
+intro.loaded.catch((error: unknown) => {
+  console.error("Cannot load the scene.", error);
+});
 
 const query = new URLSearchParams(window.location.search);
 const debug = query.get("debug") === "1";
@@ -216,7 +276,8 @@ if (query.get("test") === "1") {
     frozenProgress = hold;
   }
   window.__game = {
-    state: () => state,
+    // "loading" shows until the loading screen is gone, so a test waits for it.
+    state: () => (loadingScreen.visible() ? "loading" : state),
     introProgress: () => progress,
     freezeIntro: (value) => {
       if (value === null && frozenProgress !== null) {
@@ -398,6 +459,7 @@ function showGoal(current: World): void {
     screens.setGoal(goal, null);
     return;
   }
+  const insets = safeInsets();
   game.camera.updateMatrixWorld();
   goalPoint.set(place.x, 0.5, place.z).project(game.camera);
   const behind = goalPoint.z > 1;
@@ -412,8 +474,8 @@ function showGoal(current: World): void {
       behind,
       window.innerWidth,
       window.innerHeight,
-      EDGE_MARGIN,
-      EDGE_TOP,
+      EDGE_MARGIN + Math.max(insets.side, insets.bottom),
+      EDGE_TOP + insets.top,
     ),
   );
 }
@@ -510,7 +572,7 @@ function frame(time: number): void {
     return;
   }
   if (state === "intro") {
-    if (sceneLoaded) {
+    if (loadTracker.ready()) {
       const step = lastTime === null ? 0 : (time - lastTime) / 1000;
       lastTime = time;
       introElapsed += Math.min(Math.max(step, 0), CONFIG.introMaxStepSeconds);
@@ -522,7 +584,7 @@ function frame(time: number): void {
   } else {
     progress = 1;
   }
-  intro.update(progress);
+  intro.update(progress, state === "ended");
   draw(intro.scene, intro.camera, time / 1000);
 }
 

@@ -54,11 +54,10 @@ export function pathColor(k: number): Color {
 /** Dark olive grass colour at `k` (0..1). */
 export function grassColor(k: number): Color {
   // Green-brown noise: from the dark olive (#2B3020) to the light brown (#3A3526).
-  return mixColor(
-    PALETTE.foliageDark,
-    PALETTE.grassOliveLight,
-    0.3 + k * 0.5,
-  ).lerp(new Color(PALETTE.grassOlive), 0.5);
+  return mixColor(PALETTE.foliageDark, "#3A3826", k).lerp(
+    new Color(PALETTE.grassOlive),
+    0.3,
+  );
 }
 
 const GRID = 0.75;
@@ -85,8 +84,11 @@ export function groundGeometry(roads: readonly Rect[]): BufferGeometry {
       const z = -REACH_Z + row * GRID;
       const path = pathAmount(roads, x, z);
       // Slow patches of light and dark, and a gravel grain on the path.
-      const patch = 0.5 + 0.5 * Math.sin(x * 0.17) * Math.sin(z * 0.13);
-      const grass = grassColor(0.25 + patch * 0.5);
+      const patch =
+        0.5 +
+        0.35 * Math.sin(x * 0.17) * Math.sin(z * 0.13) +
+        0.15 * Math.sin(x * 0.05 + z * 0.07);
+      const grass = grassColor(patch);
       const dirt = pathColor(0.5 + (patch - 0.5) * 0.3);
       const color = grass
         .lerp(dirt, path)

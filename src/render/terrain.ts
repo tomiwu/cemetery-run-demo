@@ -20,7 +20,7 @@ export const CEMETERY = {
 } as const;
 
 const ROAD_WIDTH = 4.6;
-const RIVER_HALF_WIDTH = 4.2;
+const RIVER_HALF_WIDTH = 7.6;
 
 /** Half width of the river at `z`: it is narrower where it meets the hearse road. */
 export function riverHalfWidth(z: number): number {
@@ -38,9 +38,9 @@ export function roadCentre(z: number): number {
 /** Side-to-side offset of the river centre. The river is on the left of the road. */
 export function riverCentre(z: number): number {
   return (
-    roadCentre(z) * 0.4 +
-    17 -
-    4 * Math.sin(z / 26 + 1.1) +
+    roadCentre(z) +
+    13 -
+    1.5 * Math.sin(z / 26 + 1.1) +
     28 * smoothstep(-10, 40, z)
   );
 }
@@ -72,7 +72,7 @@ function baseHeight(x: number, z: number): number {
 /** Ground height at a point. The river bed is lower than the banks. */
 export function heightAt(x: number, z: number): number {
   const distance = Math.abs(x - riverCentre(z));
-  const bed = 0.6 * (1 - smoothstep(2, 7, distance));
+  const bed = 0.6 * (1 - smoothstep(3, riverHalfWidth(z) + 0.5, distance));
   return baseHeight(x, z) - bed;
 }
 
@@ -232,9 +232,9 @@ export function riverGeometry(): BufferGeometry {
     color: (u, z) => {
       const far = smoothstep(-30, 150, z);
       // Dark glossy water (#726366 base), a little sky glow far away, and dark banks.
-      const sky = mixColor(PALETTE.riverDeep, PALETTE.water, 0.45 + far * 0.25)
-        .lerp(new Color(PALETTE.horizonGlow), far * 0.4)
-        .multiplyScalar(0.8 + 0.25 * far);
+      const sky = mixColor(PALETTE.riverDeep, PALETTE.water, 0.85 + far * 0.15)
+        .lerp(new Color(PALETTE.horizonGlow), far * 0.3)
+        .multiplyScalar(1 + 0.15 * far);
       const streak = 0.5 + 0.5 * Math.sin(z * 0.35 + u * 2);
       sky.lerp(new Color(PALETTE.horizonGlowLight), streak * 0.1 * far);
       return sky.lerp(

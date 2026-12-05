@@ -99,6 +99,32 @@ export const CONFIG = {
   },
   /** Score values. */
   score: { pop: 1 },
+  /**
+   * Loading screen (issue 13). The weights set how much each part moves the bar. The models are
+   * required. After the models are in, the page waits at most `optionalWaitSeconds` for the fonts
+   * and the music.
+   */
+  loading: {
+    weights: { models: 3, fonts: 1, music: 4 },
+    optionalWaitSeconds: 4,
+    pumpkinUrl: "assets/models/pumpkin-carved.glb",
+  },
+  /**
+   * Slow dry leaves in the air around the hearse (look only). `max` is the hard limit. Players
+   * who ask for less motion get `reducedCount`. The box follows the hearse.
+   */
+  leaves: {
+    max: 60,
+    count: 40,
+    reducedCount: 12,
+    seed: 211,
+    area: { size: 24, height: 6 },
+    /** Edge of a leaf in metres. */
+    leafSize: 0.15,
+    /** No leaf is closer than this to the camera (m). */
+    minCameraDistance: 4,
+    colors: ["#8A5A2E", "#A0652E", "#95602E"],
+  },
   /** Length of the intro in seconds. */
   introSeconds: 6,
   /** Longest frame step in seconds that the intro clock counts. A slow frame cannot skip the intro. */
@@ -219,7 +245,7 @@ export const CONFIG = {
       radius: 0.6,
     },
     trees: { count: 13, radius: 1, variants: 3 },
-    pumpkins: { count: 5 },
+    pumpkins: { count: 6 },
     lightposts: { radius: 0.25 },
     /** Zombie spawn points. `clearance` is the least distance to any obstacle. */
     spawns: { count: 16, clearance: 1.5, roadMargin: 1 },
@@ -329,6 +355,14 @@ export const CONFIG = {
     occlusionFadePerSecond: 6,
     /** Extra distance in metres around a prop that counts as in the way. */
     occlusionMargin: 0.6,
+    /**
+     * Wide screens (landscape): from this aspect ratio on, the camera is `landscapeLift` metres
+     * higher, so the hearse and the road ahead stay in the lower, shorter view.
+     */
+    landscapeAspect: 1.2,
+    landscapeLift: 2.2,
+    /** Wide screens look this much further ahead (m), so the wall, the trees and the sky show. */
+    landscapeLookExtra: 1.5,
   },
   /** Auto-quality (PRD D14, issue 11). Times are in seconds, fps in frames per second. */
   quality: {

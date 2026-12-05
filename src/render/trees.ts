@@ -79,6 +79,24 @@ function roundTree(
   });
 }
 
+/** A birch: a white trunk with dark marks and a light, round crown. */
+function birch(batch: GeometryBatch, x: number, z: number, size: number): void {
+  batch.add(new CylinderGeometry(0.14 * size, 0.2 * size, 4.4 * size, 5), {
+    x,
+    y: 2.2 * size,
+    z,
+    color: PALETTE.birchTrunk,
+  });
+  batch.add(new IcosahedronGeometry(1, 1), {
+    x,
+    y: 5.2 * size,
+    z,
+    scale: [1.7 * size, 2.1 * size, 1.7 * size],
+    turn: 1.3,
+    color: PALETTE.birchLeaf,
+  });
+}
+
 export interface Trees {
   /** The trees of the map: one mesh each, so that one can fade when it hides the hearse. */
   fadeables: Fadeable[];
@@ -186,6 +204,13 @@ export function buildTrees(map: CemeteryMap, seed: number): Trees {
       }
     }
   }
+  // 3 round trees and 1 birch in the corners, just behind the wall.
+  const cornerX = halfWidth + 6;
+  const cornerZ = halfLength + 6;
+  roundTree(batch, -cornerX, -cornerZ, 1.2, 0.8);
+  roundTree(batch, cornerX, -cornerZ, 1.1, 0.5);
+  roundTree(batch, cornerX, cornerZ, 1.25, 0.9);
+  birch(batch, -cornerX, cornerZ, 1.4);
   const line = new Mesh(batch.build(), treeMaterial());
   line.name = "tree-line";
   group.add(line);

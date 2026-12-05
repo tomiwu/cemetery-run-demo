@@ -1,5 +1,9 @@
 import {
   AmbientLight,
+  BufferGeometry,
+  CircleGeometry,
+  DoubleSide,
+  Group,
   BackSide,
   Color,
   DirectionalLight,
@@ -50,6 +54,12 @@ const WIDE_FOV = 70;
 const MAX_FOV = 90;
 
 const SKY_RADIUS = 200;
+/** End screen: the hearse is parked at the gate, the camera is far back on the road. */
+const END_HEARSE = { x: -2.2, z: 10.5, heading: 2.3 };
+const END_CAMERA = { x: 4, y: 3, z: -3 };
+/** Where the hearse stands on the screen (-1 bottom, 1 top), and where the sun stands. */
+const END_HEARSE_SCREEN_Y = -0.5;
+const END_SUN_SCREEN = { x: 0.05, y: 0.62 };
 /** The view looks a little ahead of the hearse, toward the chapel on the hill. */
 const LOOK_AHEAD = new Vector3(0, CEMETERY.height + 3.5, 44);
 
@@ -96,26 +106,59 @@ export function skyDome(
   return sky;
 }
 
-/** Soft flat clouds in the sky, one draw call. They are children of the sky dome. */
-function clouds(): Mesh {
+/** Colours of a cloud: the lit top, and the lower edge. */
+interface CloudColors {
+  top: string;
+  under: string;
+  opacity: number;
+}
+
+const DUSK_CLOUDS: CloudColors = {
+  top: PALETTE.water,
+  under: PALETTE.horizonGlow,
+  opacity: 0.4,
+};
+const DAWN_CLOUDS: CloudColors = {
+  top: PALETTE.horizonGlowLight,
+  under: PALETTE.water,
+  opacity: 0.6,
+};
+
+/**
+ * Soft wide clouds in the sky, one draw call. Each cloud is 3 flat puffs on top and a long, low
+ * puff under them with the colour of the lower edge. They are children of the sky dome.
+ */
+export function clouds(colors: CloudColors = DUSK_CLOUDS): Mesh {
   const random = seeded(11);
   const batch = new GeometryBatch();
-  const shape = new SphereGeometry(1, 8, 5);
-  for (let i = 0; i < 12; i += 1) {
-    const azimuth = (random() - 0.5) * 2.6;
-    const elevation = 0.18 + random() * 0.5;
+  const shape = new SphereGeometry(1, 12, 7);
+  for (let i = 0; i < 14; i += 1) {
+    const azimuth = (random() - 0.5) * 2.8;
+    const elevation = 0.16 + random() * 0.5;
     const radius = SKY_RADIUS * 0.93;
-    batch.add(shape, {
+    const width = 28 + random() * 30;
+    const base = {
       x: radius * Math.cos(elevation) * Math.sin(azimuth),
       y: radius * Math.sin(elevation),
       z: radius * Math.cos(elevation) * Math.cos(azimuth),
-      scale: [20 + random() * 26, 2.2 + random() * 1.8, 6 + random() * 5],
       turn: azimuth,
-      color: mixColor(
-        PALETTE.skyMiddle,
-        PALETTE.horizonGlow,
-        0.45 - elevation * 0.5,
-      ),
+    };
+    const body = mixColor(colors.top, colors.under, 0.15 + random() * 0.15);
+    for (let puff = -1; puff <= 1; puff += 1) {
+      batch.add(shape, {
+        ...base,
+        x: base.x + Math.cos(azimuth) * puff * width * 0.5,
+        y: base.y + (puff === 0 ? 1.6 : 0.4),
+        z: base.z - Math.sin(azimuth) * puff * width * 0.5,
+        scale: [width * (puff === 0 ? 0.55 : 0.4), 3.6 + random() * 2, 8],
+        color: body,
+      });
+    }
+    batch.add(shape, {
+      ...base,
+      y: base.y - 2.6,
+      scale: [width * 0.95, 1.8, 7],
+      color: colors.under,
     });
   }
   const mesh = new Mesh(
@@ -123,13 +166,67 @@ function clouds(): Mesh {
     new MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.4,
+      opacity: colors.opacity,
       depthWrite: false,
       fog: false,
     }),
   );
   mesh.name = "clouds";
   return mesh;
+}
+
+/** A flat disc or a fan of rays that fades to nothing at its edge. Vertex alpha. */
+function glowShape(
+  rays: number,
+  radius: number,
+  centreAlpha: number,
+  color: Color,
+): Mesh {
+  const positions: number[] = [0, 0, 0];
+  const colors: number[] = [color.r, color.g, color.b, centreAlpha];
+  const index: number[] = [];
+  const segments = rays > 0 ? rays * 2 : 24;
+  for (let i = 0; i < segments; i += 1) {
+    const angle = (i / segments) * Math.PI * 2;
+    // Rays: long and short vertices take turns, so that each ray is a thin spike.
+    const reach = rays > 0 && i % 2 === 1 ? radius * 0.25 : radius;
+    positions.push(Math.cos(angle) * reach, Math.sin(angle) * reach, 0);
+    colors.push(color.r, color.g, color.b, 0);
+    index.push(0, 1 + i, 1 + ((i + 1) % segments));
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new Float32BufferAttribute(colors, 4));
+  geometry.setIndex(index);
+  const mesh = new Mesh(
+    geometry,
+    new MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+    }),
+  );
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
+/** The low sun with a soft halo and rays. It faces the origin of its group. */
+function dawnSun(): Group {
+  const group = new Group();
+  group.name = "dawn-sun";
+  const sunColor = new Color(PALETTE.headlight);
+  group.add(glowShape(0, 60, 0.55, sunColor));
+  group.add(glowShape(16, 120, 0.3, sunColor));
+  const disc = new Mesh(
+    new CircleGeometry(7, 24),
+    new MeshBasicMaterial({ color: sunColor, fog: false }),
+  );
+  disc.renderOrder = 2;
+  group.add(disc);
+  return group;
 }
 
 /** A few reeds and stones on both edges of the river. */
@@ -173,7 +270,7 @@ export interface IntroScene {
   /** Resolves when the scene is ready. All shapes are built in code, so this is at once. */
   loaded: Promise<void>;
   /** Put the hearse and the camera where they are at `progress` (0..1). */
-  update: (progress: number) => void;
+  update: (progress: number, ended?: boolean) => void;
   resize: (width: number, height: number) => void;
 }
 
@@ -192,6 +289,24 @@ export function createIntroScene(): IntroScene {
   );
   sky.add(clouds());
   scene.add(sky);
+  // The dawn sky of the end screen: warm gold at the horizon, lit clouds, and a low sun.
+  const dawnSky = skyDome(
+    new Color(PALETTE.horizonGlowLight),
+    new Color(PALETTE.water),
+    0.6,
+    new Color(PALETTE.horizonGlow),
+    new Color(PALETTE.headlight),
+    { glow: 0.12, mid: 0.4 },
+  );
+  dawnSky.name = "dawn-sky";
+  dawnSky.add(clouds(DAWN_CLOUDS));
+  dawnSky.visible = false;
+  scene.add(dawnSky);
+  const sunGroup = dawnSun();
+  sunGroup.visible = false;
+  scene.add(sunGroup);
+  const hazeDusk = new Color(PALETTE.haze);
+  const hazeDawn = new Color(PALETTE.horizonGlow);
 
   const land = new Mesh(
     groundGeometry(),
@@ -253,17 +368,17 @@ export function createIntroScene(): IntroScene {
 
   // Many small candle lights: instanced emissive points and soft halos. No real lights.
   const flames = new InstancedMesh(
-    new SphereGeometry(0.3, 6, 4),
+    new SphereGeometry(0.16, 6, 4),
     new MeshBasicMaterial({ color: PALETTE.candle }),
     candles.length,
   );
   flames.name = "candles";
   const halos = new InstancedMesh(
-    new SphereGeometry(0.9, 8, 6),
+    new SphereGeometry(0.3, 8, 6),
     new MeshBasicMaterial({
-      color: PALETTE.candleGlow,
+      color: PALETTE.candle,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.25,
       depthWrite: false,
       blending: AdditiveBlending,
     }),
@@ -295,6 +410,10 @@ export function createIntroScene(): IntroScene {
   lamp.position.set(0, CEMETERY.height + 4, GATE_Z + 2);
   scene.add(lamp);
 
+  // A key light above the hearse: the roof and the chrome line show.
+  const key = new PointLight("#C8CCE8", 45, 16, 2);
+  scene.add(key);
+
   const hearse = buildHearse();
   hearse.group.rotation.order = "YXZ";
   scene.add(hearse.group);
@@ -303,8 +422,21 @@ export function createIntroScene(): IntroScene {
 
   const look = new Vector3();
 
-  function update(progress: number): void {
-    const sample = sampleIntro(progress);
+  const toSun = new Vector3();
+
+  function update(progress: number, ended = false): void {
+    const sample = sampleIntro(ended ? 1 : progress);
+    if (ended) {
+      sample.hearse = END_HEARSE;
+      sample.camera = END_CAMERA;
+    }
+    dawnSky.visible = ended;
+    sky.visible = !ended;
+    sunGroup.visible = ended;
+    scene.fog?.color.copy(ended ? hazeDawn : hazeDusk);
+    if (scene.background instanceof Color) {
+      scene.background.copy(ended ? hazeDawn : hazeDusk);
+    }
     // The road winds: the hearse follows it. The keyframes stay straight data.
     const bend = roadCentre(sample.hearse.z);
     const slope =
@@ -327,20 +459,46 @@ export function createIntroScene(): IntroScene {
     }
     camera.position.set(
       sample.camera.x + bend,
-      sample.camera.y + ground,
+      sample.camera.y +
+        (ended ? heightAt(sample.camera.x, sample.camera.z) : ground),
       sample.camera.z,
     );
     // On a wide landscape screen the target is lower, so the hearse sits higher in the frame.
     // At the end the light turns to warm dawn, the headlights dim, and the view tilts up so the
     // hearse, the gate and the chapel sit in the lower third under a golden sky.
-    const dawn = smoothstep(0.8, 1, progress);
+    const dawn = ended ? 1 : smoothstep(0.8, 1, progress);
     hemisphere.color.copy(hemiDusk).lerp(hemiDawn, dawn);
     hemisphere.intensity = 1.8 * (1 + 0.3 * dawn);
-    hearse.headlights.intensity = 170 * (1 - 0.75 * dawn);
+    hearse.headlights.intensity = 170 * (1 - (ended ? 0.85 : 0.3) * dawn);
+    key.position.set(x - 3, ground + 4.5, z - 3);
+    key.intensity = ended ? 12 : 45;
+    if (ended) {
+      // A wide fixed view from outside the gate: the wall, the chapel and the dawn sky.
+      // The camera looks at the hearse, then tilts up, so that the hearse is in the lower third.
+      look.set(x, ground + 1, z);
+      camera.lookAt(look);
+      camera.rotateX(
+        Math.atan(
+          -END_HEARSE_SCREEN_Y * Math.tan((camera.fov * Math.PI) / 360),
+        ),
+      );
+      camera.updateMatrixWorld();
+      dawnSky.position.copy(camera.position);
+      // The sun is at a fixed place on the screen, high over the chapel.
+      toSun
+        .set(END_SUN_SCREEN.x, END_SUN_SCREEN.y, 0.5)
+        .unproject(camera)
+        .sub(camera.position)
+        .normalize();
+      sunGroup.position.copy(camera.position).addScaledVector(toSun, 150);
+      sunGroup.lookAt(camera.position);
+      return;
+    }
     look
       .set(x, ground + (camera.aspect > 1.6 ? 0.2 : 1.2), z)
-      .lerp(LOOK_AHEAD, 0.16 - 0.1 * smoothstep(0.7, 1, progress));
-    look.y += 2 * dawn;
+      .lerp(LOOK_AHEAD, 0.1 - 0.04 * smoothstep(0.7, 1, progress));
+    // The hearse stands in the upper part of the frame, above the title panel.
+    look.y -= 2.4 * dawn;
     camera.lookAt(look);
     sky.position.copy(camera.position);
   }

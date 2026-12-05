@@ -476,7 +476,7 @@ export function buildHearse(): HearseModel {
     roughness: 0.25,
     metalness: 0.6,
     envMap: sky,
-    envMapIntensity: 1.8,
+    envMapIntensity: 2.6,
   });
   const glass = new MeshStandardMaterial({
     color: PALETTE.glass,
@@ -495,7 +495,8 @@ export function buildHearse(): HearseModel {
     side: DoubleSide,
   });
   const curtain = new MeshStandardMaterial({
-    color: PALETTE.curtain,
+    // The cream is a little darker than the palette value: the dusk light would make it white.
+    color: new Color(PALETTE.curtain).multiplyScalar(0.72),
     roughness: 0.9,
     side: DoubleSide,
   });
@@ -506,17 +507,17 @@ export function buildHearse(): HearseModel {
   });
   const plate = new MeshStandardMaterial({
     color: PALETTE.plate,
-    roughness: 0.6,
+    roughness: 0.8,
   });
   const headlight = new MeshStandardMaterial({
-    color: PALETTE.headlight,
+    color: "#7A5A2A",
     emissive: PALETTE.headlight,
     emissiveIntensity: 1,
   });
   const taillight = new MeshStandardMaterial({
     color: PALETTE.taillight,
     emissive: PALETTE.taillight,
-    emissiveIntensity: 0.7,
+    emissiveIntensity: 0.9,
   });
   const hubMaterial = new MeshStandardMaterial({
     vertexColors: true,
@@ -608,10 +609,10 @@ export function buildHearse(): HearseModel {
     trimParts.push(box(1.86, 0.22, 0.12, 0, 0.5, z));
     chromeParts.push(box(1.7, 0.05, 0.02, 0, 0.55, z + sign * 0.065));
   }
-  trimParts.push(box(0.95, 0.2, 0.04, 0, 0.7, FRONT_FACE + 0.01));
+  trimParts.push(box(0.8, 0.2, 0.04, 0, 0.7, FRONT_FACE + 0.01));
   for (let i = 0; i < 4; i += 1) {
     chromeParts.push(
-      box(0.9, 0.018, 0.02, 0, 0.63 + i * 0.045, FRONT_FACE + 0.035),
+      box(0.7, 0.018, 0.02, 0, 0.63 + i * 0.045, FRONT_FACE + 0.035),
     );
   }
 
@@ -627,13 +628,13 @@ export function buildHearse(): HearseModel {
 
   // Wide warm headlights at the front, large dark red tail lights at the back.
   const front = new Mesh(
-    mergePlain([-1, 1].map((side) => box(0.62, 0.08, 0.05, side * 0.63, 0, 0))),
+    mergePlain([-1, 1].map((side) => box(0.35, 0.16, 0.05, side * 0.6, 0, 0))),
     headlight,
   );
   front.name = "headlight";
   front.position.set(0, 0.72, FRONT_FACE + 0.015);
   const rear = new Mesh(
-    mergePlain([-1, 1].map((side) => box(0.62, 0.16, 0.05, side * 0.7, 0, 0))),
+    mergePlain([-1, 1].map((side) => box(0.36, 0.2, 0.05, side * 0.74, 0, 0))),
     taillight,
   );
   rear.name = "taillight";
@@ -656,8 +657,9 @@ export function buildHearse(): HearseModel {
   // One warm cone on the road in front of the hearse.
   const headlights = new SpotLight(PALETTE.headlight, 300, 34, 0.75, 0.7, 1.4);
   headlights.name = "headlight-cone";
-  headlights.position.set(0, 0.8, HALF_LENGTH - 0.2);
-  headlights.target.position.set(0, 0, HALF_LENGTH + 10);
+  // The pool of light is on the car axis, 8 m ahead of the bumper, between the two lamps.
+  headlights.position.set(0, 0.8, FRONT_FACE);
+  headlights.target.position.set(0, 0, FRONT_FACE + 8);
   group.add(headlights, headlights.target);
 
   return { group, wheels, wheelRadius: WHEEL_RADIUS, headlights };

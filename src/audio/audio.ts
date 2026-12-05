@@ -59,9 +59,68 @@ function saveMuted(state: AudioState): void {
   }
 }
 
+/** The dependencies of a real page, and a start of the music download for the loading screen. */
+export interface BrowserDeps extends AudioDeps {
+  /**
+   * Start to download the music file now and report the share that is in (0..1). It never
+   * rejects: a failed download is tried again when the music starts.
+   */
+  preload: (onProgress: (fraction: number) => void) => Promise<void>;
+}
+
+/** Read a response body, and report the share that has arrived when the size is known. */
+async function readBody(
+  response: Response,
+  onProgress: (fraction: number) => void,
+): Promise<ArrayBuffer> {
+  const total = Number(response.headers.get("content-length"));
+  if (response.body === null || !(total > 0)) {
+    return response.arrayBuffer();
+  }
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    parts.push(value);
+    loaded += value.length;
+    onProgress(Math.min(1, loaded / total));
+  }
+  const bytes = new Uint8Array(loaded);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return bytes.buffer;
+}
+
 /** The dependencies of a real page. A browser without Web Audio gets no context. */
-export function browserDeps(): AudioDeps {
+export function browserDeps(): BrowserDeps {
+  let preloaded: ArrayBuffer | null = null;
+  const download = async (
+    onProgress: (fraction: number) => void,
+  ): Promise<ArrayBuffer> => {
+    const response = await fetch(
+      `${import.meta.env.BASE_URL}${CONFIG.audio.musicUrl}`,
+    );
+    if (!response.ok) {
+      throw new Error(`Music request failed: ${String(response.status)}`);
+    }
+    return readBody(response, onProgress);
+  };
   return {
+    preload: async (onProgress) => {
+      try {
+        preloaded = await download(onProgress);
+      } catch (error) {
+        console.warn("Cannot preload the music.", error);
+      }
+      onProgress(1);
+    },
     createContext: () => {
       // Older iPhone Safari has only the prefixed name. A browser may have neither.
       const known = window as unknown as {
@@ -76,13 +135,11 @@ export function browserDeps(): AudioDeps {
       }
     },
     fetchMusic: async () => {
-      const response = await fetch(
-        `${import.meta.env.BASE_URL}${CONFIG.audio.musicUrl}`,
-      );
-      if (!response.ok) {
-        throw new Error(`Music request failed: ${String(response.status)}`);
+      if (preloaded !== null) {
+        // Decoding detaches the buffer: give a copy.
+        return preloaded.slice(0);
       }
-      return response.arrayBuffer();
+      return download(() => undefined);
     },
     random: Math.random,
   };

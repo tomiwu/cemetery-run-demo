@@ -9,7 +9,14 @@ import {
 } from "three";
 import { GeometryBatch, mixColor, seeded } from "./geometry";
 import { PALETTE } from "./palette";
-import { CEMETERY, GATE_Z, heightAt, riverCentre, roadCentre } from "./terrain";
+import {
+  CEMETERY,
+  GATE_Z,
+  heightAt,
+  riverCentre,
+  riverHalfWidth,
+  roadCentre,
+} from "./terrain";
 
 /** Where the small chapel stands, and its size. */
 export const CHAPEL = {
@@ -357,7 +364,10 @@ export function addTrees(scenery: GeometryBatch): void {
   const random = seeded(5);
   const place = (x: number, z: number): void => {
     // Keep the road and the river free.
-    if (Math.abs(x - roadCentre(z)) < 5 || Math.abs(x - riverCentre(z)) < 5) {
+    if (
+      Math.abs(x - roadCentre(z)) < 5 ||
+      Math.abs(x - riverCentre(z)) < riverHalfWidth(z) + 2
+    ) {
       return;
     }
     const tone = random();
@@ -412,7 +422,7 @@ export function addTrees(scenery: GeometryBatch): void {
   for (let i = 0; i < 26; i += 1) {
     const z = -100 + i * 4.2;
     const x = roadCentre(z) + (i % 2 === 0 ? 8.5 : -8.5) + (random() - 0.5) * 3;
-    if (Math.abs(x - riverCentre(z)) < 5) {
+    if (Math.abs(x - riverCentre(z)) < riverHalfWidth(z) + 2) {
       continue;
     }
     scenery.add(new IcosahedronGeometry(1, 0), {
